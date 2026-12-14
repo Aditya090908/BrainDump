@@ -5,59 +5,76 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.braindump.ui.theme.BRAINDUMPTheme
-import kotlinx.coroutines.launch
+import com.example.braindump.ui.theme.BrainDumpTheme
+import com.example.braindump.ui.theme.ThemePrefs
+import com.example.braindump.ui.components.BdAtmosphere
+import com.example.braindump.ui.components.BdAtmosphereVariant
+import com.example.braindump.ui.components.BdIcons
+import com.example.braindump.ui.components.BdNavBar
+import com.example.braindump.ui.components.BdNavItem
+import com.example.braindump.ui.dump.DumpScreen
+import com.example.braindump.ui.library.LibraryScreen
+import com.example.braindump.ui.settings.SettingsScreen
+import com.example.braindump.ui.assistant.AssistantScreen
+import com.example.braindump.ui.reminders.RemindersScreen
+import com.example.braindump.ui.common.AppSignals
+import com.example.braindump.ai.AiRuntime
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import com.example.braindump.ui.components.BdDialog
+import com.example.braindump.ui.components.BdDialogActions
+import com.example.braindump.ui.components.BdDialogBody
+import com.example.braindump.ui.components.BdDialogButton
+import com.example.braindump.ui.components.BdDialogButtonStyle
+import com.example.braindump.ui.components.BdDialogTitle
+import com.example.braindump.ui.motion.LocalBdOverlay
+import com.example.braindump.ui.motion.bdOverlayBackdrop
+import com.example.braindump.ui.motion.rememberBdOverlayController
+import androidx.compose.runtime.CompositionLocalProvider
+import com.example.braindump.ui.motion.BdMotion
+import com.example.braindump.ui.motion.LocalBdReduceMotion
+import com.example.braindump.ui.motion.BdHaptic
+import androidx.compose.foundation.isSystemInDarkTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import android.Manifest
-import android.content.pm.PackageManager
 
 
 class MainActivity : ComponentActivity() {
@@ -67,20 +84,10 @@ class MainActivity : ComponentActivity() {
 
         enableEdgeToEdge()
 
-        if (
-            android.os.Build.VERSION.SDK_INT >=
-            android.os.Build.VERSION_CODES.TIRAMISU &&
-            checkSelfPermission(
-                Manifest.permission.POST_NOTIFICATIONS
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(
-                arrayOf(
-                    Manifest.permission.POST_NOTIFICATIONS
-                ),
-                1001
-            )
-        }
+        // The notification permission is no longer requested on every launch. It is requested
+        // when the user saves a reminder or runs the test reminder (see ReminderPermissions.kt).
+        ReminderScheduler.ensureChannel(this)
+        AiRuntime.attach(applicationContext)
 
         setContent {
 
@@ -92,12 +99,50 @@ class MainActivity : ComponentActivity() {
             )
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        AppSignals.foreground.value = true
+        // Lets screens re-check permissions and re-arm alarms after the user returns from Settings.
+        AppSignals.resumed.value = AppSignals.resumed.value + 1
+    }
+
+    override fun onPause() {
+        AppSignals.foreground.value = false
+        super.onPause()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // The ~557 MiB model is freed when the system is short of memory and reloaded on demand.
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            AiRuntime.release()
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (isFinishing) AiRuntime.release()
+    }
 }
 
 
 // ============================================================
 // MAIN APP
 // ============================================================
+
+/** Screens. Dump, Library and Settings are tabs; Assistant and Reminders open full screen. */
+enum class AppRoute(val isTab: Boolean, val order: Int) {
+    Dump(true, 0),
+    Library(true, 1),
+    Settings(true, 2),
+    Assistant(false, 3),
+    Reminders(false, 4);
+
+    /** Opening a pushed screen, or moving to a tab further right, travels forward. */
+    fun isForwardTo(target: AppRoute): Boolean =
+        if (isTab != target.isTab) !target.isTab else target.order > order
+}
 
 @Composable
 fun BrainDumpApp(
@@ -106,1301 +151,203 @@ fun BrainDumpApp(
 
     val context =
         androidx.compose.ui.platform.LocalContext.current
-    val testReminder = Reminder(
-        id = 9999,
-        thoughtId = 0,
-        title = "Test Meeting",
-        originalText = "This is a Brain Dump test reminder.",
-        reminderTime = System.currentTimeMillis() + 60_000L
-    )
 
     val preferences =
         remember {
-
             context.getSharedPreferences(
                 "brain_dump_settings",
                 Context.MODE_PRIVATE
             )
         }
 
-    var darkMode by remember {
-
-        mutableStateOf(
-            preferences.getBoolean(
-                "dark_mode",
-                false
-            )
-        )
+    // Theme: System (default) / Light / Dark. Existing saved "dark_mode" choices are migrated.
+    var themeMode by remember {
+        mutableStateOf(ThemePrefs.load(preferences))
     }
 
-    var selectedScreen by remember {
-        mutableStateOf(0)
+    var route by rememberSaveable {
+        mutableStateOf(AppRoute.Dump)
+    }
+
+    // Where Back goes from Assistant / Reminders: the tab they were opened from.
+    var origin by rememberSaveable {
+        mutableStateOf(AppRoute.Dump)
+    }
+
+    var lastNavAt by remember {
+        mutableStateOf(0L)
+    }
+
+    var pendingTask by rememberSaveable {
+        mutableStateOf<AiRuntime.QuickTask?>(null)
+    }
+
+    val screenState = rememberSaveableStateHolder()
+    val darkMode =
+        themeMode.resolveDark(isSystemInDarkTheme())
+
+    val resumeTick by AppSignals.resumed.collectAsState()
+
+    // Re-arm any upcoming reminder that has no alarm (after boot, update or a granted permission).
+    LaunchedEffect(resumeTick) {
+        try {
+            ReminderRepository.ensureScheduled(context, database)
+        } catch (e: Exception) {
+            android.util.Log.e("BrainDumpApp", "Could not re-arm reminders", e)
+        }
+    }
+
+    // One entry point for navigation: ignores the current route and rapid repeat taps while a
+    // transition is still running, so a double tap can never stack or flicker screens.
+    fun go(target: AppRoute) {
+        if (target == route) return
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastNavAt < 260L) return
+        lastNavAt = now
+        if (!target.isTab && route.isTab) origin = route
+        route = target
+    }
+
+    BackHandler(
+        enabled = !route.isTab
+    ) {
+        go(origin)
     }
 
     BRAINDUMPTheme(
         darkTheme = darkMode
     ) {
 
-        Scaffold(
-
-            modifier =
-                Modifier.fillMaxSize(),
-
-            bottomBar = {
-
-                NavigationBar {
-
-                    NavigationBarItem(
-
-                        selected =
-                            selectedScreen == 0,
-
-                        onClick = {
-                            selectedScreen = 0
-                        },
-
-                        icon = {
-                            Text("🏠")
-                        },
-
-                        label = {
-                            Text("Home")
-                        }
-                    )
-
-
-                    NavigationBarItem(
-
-                        selected =
-                            selectedScreen == 1,
-
-                        onClick = {
-                            selectedScreen = 1
-                        },
-
-                        icon = {
-                            Text("🧠")
-                        },
-
-                        label = {
-                            Text("Thoughts")
-                        }
-                    )
-
-
-                    NavigationBarItem(
-
-                        selected =
-                            selectedScreen == 2,
-
-                        onClick = {
-                            selectedScreen = 2
-                        },
-
-                        icon = {
-                            Text("⚙️")
-                        },
-
-                        label = {
-                            Text("Settings")
-                        }
-                    )
-                }
-            }
-
-        ) { innerPadding ->
-
-            when (selectedScreen) {
-
-                0 -> {
-
-                    HomeScreen(
-
-                        modifier =
-                            Modifier.padding(
-                                innerPadding
-                            ),
-
-                        database =
-                            database,
-
-                        darkMode =
-                            darkMode,
-
-                        onThemeClick = {
-
-                            darkMode =
-                                !darkMode
-
-                            preferences.edit()
-                                .putBoolean(
-                                    "dark_mode",
-                                    darkMode
-                                )
-                                .apply()
-                        }
-                    )
-                }
-
-
-                1 -> {
-
-                    ThoughtsScreen(
-
-                        modifier =
-                            Modifier.padding(
-                                innerPadding
-                            ),
-
-                        database =
-                            database
-                    )
-                }
-
-
-                2 -> {
-
-                    SettingsScreen(
-
-                        modifier =
-                            Modifier.padding(
-                                innerPadding
-                            ),
-
-                        darkMode =
-                            darkMode,
-
-                        onThemeChanged = {
-
-                            darkMode =
-                                it
-
-                            preferences.edit()
-                                .putBoolean(
-                                    "dark_mode",
-                                    it
-                                )
-                                .apply()
-                        }
-                    )
-                }
-            }
-        }
-    }
-}
-
-
-// ============================================================
-// HOME SCREEN
-// ============================================================
-
-@Composable
-fun HomeScreen(
-    modifier: Modifier,
-    database: BrainDumpDatabase,
-    darkMode: Boolean,
-    onThemeClick: () -> Unit
-) {
-
-    var brainDumpText by remember {
-        mutableStateOf("")
-    }
-
-    var savedMessage by remember {
-        mutableStateOf(false)
-    }
-
-    val context =
-        androidx.compose.ui.platform.LocalContext.current
-
-    val preferences =
-        remember {
-
-            context.getSharedPreferences(
-                "brain_dump_settings",
-                Context.MODE_PRIVATE
-            )
-        }
-
-    val coroutineScope =
-        rememberCoroutineScope()
-
-
-    Column(
-
-        modifier = modifier
-            .fillMaxSize()
-            .background(
-                MaterialTheme.colorScheme.background
-            )
-            .padding(
-                horizontal = 20.dp,
-                vertical = 16.dp
-            )
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState()),
-
-        horizontalAlignment =
-            Alignment.CenterHorizontally
-    ) {
-
-
-        // HEADER
-
-        Row(
-
-            modifier =
-                Modifier.fillMaxWidth(),
-
-            verticalAlignment =
-                Alignment.CenterVertically,
-
-            horizontalArrangement =
-                Arrangement.SpaceBetween
-        ) {
-
-            Column {
-
-                Text(
-
-                    text =
-                        "🧠 Brain Dump",
-
-                    fontSize =
-                        26.sp,
-
-                    fontWeight =
-                        FontWeight.Bold
-                )
-
-                Text(
-
-                    text =
-                        "Clear your mind. Capture your thoughts.",
-
-                    fontSize =
-                        14.sp,
-
-                    color =
-                        MaterialTheme.colorScheme
-                            .onSurfaceVariant
-                )
-            }
-
-
-            IconButton(
-                onClick =
-                    onThemeClick
-            ) {
-
-                Text(
-
-                    text =
-                        if (darkMode) {
-                            "☀️"
-                        } else {
-                            "🌙"
-                        },
-
-                    fontSize =
-                        22.sp
-                )
-            }
-        }
-
-
-        Spacer(
-            modifier =
-                Modifier.height(30.dp)
-        )
-
-
-        // WRITING BOX
-
-        Box(
-
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(170.dp)
-                .background(
-
-                    color =
-                        MaterialTheme.colorScheme
-                            .surfaceVariant,
-
-                    shape =
-                        RoundedCornerShape(18.dp)
-                )
-        ) {
-
-
-            BasicTextField(
-
-                value =
-                    brainDumpText,
-
-                onValueChange = {
-
-                    brainDumpText =
-                        it
-
-                    savedMessage =
-                        false
-                },
-
-                textStyle =
-                    TextStyle(
-
-                        fontSize =
-                            16.sp,
-
-                        color =
-                            MaterialTheme.colorScheme
-                                .onSurfaceVariant
-                    ),
-
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(
-                        Alignment.BottomStart
-                    )
-                    .padding(
-
-                        start =
-                            16.dp,
-
-                        end =
-                            16.dp,
-
-                        bottom =
-                            15.dp
-                    ),
-
-                maxLines =
-                    7
-            )
-
-
-            if (brainDumpText.isEmpty()) {
-
-                Text(
-
-                    text =
-                        "What's on your mind?",
-
-                    color =
-                        MaterialTheme.colorScheme
-                            .onSurfaceVariant,
-
-                    fontSize =
-                        15.sp,
-
-                    modifier = Modifier
-                        .align(
-                            Alignment.BottomStart
-                        )
-                        .padding(
-
-                            start =
-                                16.dp,
-
-                            bottom =
-                                15.dp
-                        )
-                )
-            }
-
-
-            Box(
-
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .align(
-                        Alignment.BottomCenter
-                    )
-                    .background(
-                        MaterialTheme.colorScheme.primary
-                    )
-            )
-
-        }
-
-
-        Spacer(
-            modifier =
-                Modifier.height(16.dp)
-        )
-
-
-        // SAVE
-
-        Button(
-            onClick = {
-
-                if (brainDumpText.isNotBlank()) {
-
-                    coroutineScope.launch {
-
-                        val dump = Dump(
-                            text = brainDumpText.trim()
-                        )
-
-                        val dumpId =
-                            database.dumpDao().insertDump(dump)
-
-                        val parsedReminder =
-                            ReminderParser.parse(
-                                brainDumpText.trim()
-                            )
-
-                        if (parsedReminder != null) {
-
-                            val reminder =
-                                Reminder(
-                                    thoughtId = dumpId.toInt(),
-                                    title = parsedReminder.title,
-                                    originalText = brainDumpText.trim(),
-                                    reminderTime =
-                                        parsedReminder.reminderTime
-                                )
-
-                            val reminderId =
-                                database.reminderDao()
-                                    .insertReminder(reminder)
-
-                            val savedReminder =
-                                reminder.copy(
-                                    id = reminderId.toInt()
-                                )
-
-                            val scheduled =
-                                ReminderScheduler.schedule(
-                                    context,
-                                    savedReminder
-                                )
-
-                            if (!scheduled) {
-
-                                ReminderScheduler
-                                    .openExactAlarmSettings(
-                                        context
-                                    )
-                            }
-                        }
-
-                        brainDumpText = ""
-
-                        savedMessage = true
+        val reduceMotion = LocalBdReduceMotion.current
+        val overlay = rememberBdOverlayController()
+
+        CompositionLocalProvider(LocalBdOverlay provides overlay) {
+            Box(Modifier.fillMaxSize().bdOverlayBackdrop(overlay, reduceMotion)) {
+                BdAtmosphere(
+                    modifier = Modifier.fillMaxSize(),
+                    variant = when (route) {
+                        AppRoute.Assistant -> BdAtmosphereVariant.Assistant
+                        else -> BdAtmosphereVariant.Dump
                     }
-                }
-
-            }
-        ) {
-            Text("＋ Save Thought")
-        }
-
-        // LOCAL AI TEST
-        LocalAITestSection()
-
-        if (savedMessage) {
-
-            Spacer(
-                modifier =
-                    Modifier.height(18.dp)
-            )
-
-            Text(
-
-                text =
-                    "✓ Thought saved",
-
-                color =
-                    MaterialTheme.colorScheme.primary,
-
-                fontWeight =
-                    FontWeight.SemiBold
-            )
-        }
-
-
-        // EMPTY HOME AREA
-
-        Column(
-
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(220.dp),
-
-            horizontalAlignment =
-                Alignment.CenterHorizontally,
-
-            verticalArrangement =
-                Arrangement.Center
-        ) {
-
-            if (!savedMessage) {
-
-                Text(
-                    text =
-                        "🧠",
-
-                    fontSize =
-                        42.sp
-                )
-
-                Spacer(
-                    modifier =
-                        Modifier.height(8.dp)
-                )
-
-                Text(
-
-                    text =
-                        "Your thoughts are safe here.",
-
-                    fontSize =
-                        16.sp,
-
-                    color =
-                        MaterialTheme.colorScheme
-                            .onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-
-// ============================================================
-// THOUGHTS SCREEN
-// ============================================================
-
-@Composable
-fun ThoughtsScreen(
-    modifier: Modifier,
-    database: BrainDumpDatabase
-) {
-
-    val context =
-        androidx.compose.ui.platform.LocalContext.current
-
-    val preferences =
-        remember {
-
-            context.getSharedPreferences(
-                "brain_dump_settings",
-                Context.MODE_PRIVATE
-            )
-        }
-
-
-    var savedDumps by remember {
-
-        mutableStateOf<List<Dump>>(
-            emptyList()
-        )
-    }
-
-
-    var searchText by remember {
-        mutableStateOf("")
-    }
-
-
-    var selectedFilter by remember {
-        mutableStateOf("ALL")
-    }
-
-
-    var favoriteIds by remember {
-
-        mutableStateOf(
-            loadFavoriteIds(
-                preferences
-            )
-        )
-    }
-
-
-    var editingDump by remember {
-        mutableStateOf<Dump?>(null)
-    }
-
-
-    var deletingDump by remember {
-        mutableStateOf<Dump?>(null)
-    }
-
-
-    val coroutineScope =
-        rememberCoroutineScope()
-
-
-    LaunchedEffect(Unit) {
-
-        savedDumps =
-            database.dumpDao()
-                .getAllDumps()
-
-        favoriteIds =
-            loadFavoriteIds(
-                preferences
-            )
-    }
-
-
-    val filteredDumps =
-        savedDumps.filter { dump ->
-
-            val matchesSearch =
-                dump.text.contains(
-                    searchText,
-                    ignoreCase = true
-                )
-
-            val matchesFavorite =
-                selectedFilter == "ALL" ||
-                        favoriteIds.contains(
-                            dump.id
-                        )
-
-            matchesSearch &&
-                    matchesFavorite
-        }
-
-
-    Column(
-
-        modifier = modifier
-            .fillMaxSize()
-            .padding(
-                horizontal = 20.dp,
-                vertical = 16.dp
-            )
-            .navigationBarsPadding()
-    ) {
-
-
-        Text(
-
-            text =
-                "🧠 Your Thoughts",
-
-            fontSize =
-                26.sp,
-
-            fontWeight =
-                FontWeight.Bold
-        )
-
-
-        Spacer(
-            modifier =
-                Modifier.height(5.dp)
-        )
-
-
-        Text(
-
-            text =
-                "Everything you've captured.",
-
-            color =
-                MaterialTheme.colorScheme
-                    .onSurfaceVariant
-        )
-
-
-        Spacer(
-            modifier =
-                Modifier.height(18.dp)
-        )
-
-
-        // SEARCH
-
-        OutlinedTextField(
-
-            value =
-                searchText,
-
-            onValueChange = {
-                searchText =
-                    it
-            },
-
-            modifier =
-                Modifier.fillMaxWidth(),
-
-            singleLine =
-                true,
-
-            label = {
-                Text(
-                    "Search thoughts"
-                )
-            },
-
-            placeholder = {
-                Text(
-                    "Type to search..."
-                )
-            }
-        )
-
-
-        Spacer(
-            modifier =
-                Modifier.height(14.dp)
-        )
-
-
-        // FILTERS
-
-        Row(
-
-            modifier =
-                Modifier.fillMaxWidth(),
-
-            horizontalArrangement =
-                Arrangement.spacedBy(10.dp)
-        ) {
-
-            FilterButton(
-
-                text =
-                    "All",
-
-                selected =
-                    selectedFilter ==
-                            "ALL",
-
-                onClick = {
-                    selectedFilter =
-                        "ALL"
-                },
-
-                modifier =
-                    Modifier.weight(1f)
-            )
-
-
-            FilterButton(
-
-                text =
-                    "⭐ Favorites",
-
-                selected =
-                    selectedFilter ==
-                            "FAVORITES",
-
-                onClick = {
-                    selectedFilter =
-                        "FAVORITES"
-                },
-
-                modifier =
-                    Modifier.weight(1f)
-            )
-        }
-
-
-        Spacer(
-            modifier =
-                Modifier.height(16.dp)
-        )
-
-
-        if (filteredDumps.isEmpty()) {
-
-
-            Column(
-
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-
-                horizontalAlignment =
-                    Alignment.CenterHorizontally,
-
-                verticalArrangement =
-                    Arrangement.Center
-            ) {
-
-                Text(
-
-                    text =
-
-                        if (
-                            selectedFilter ==
-                            "FAVORITES"
-                        ) {
-
-                            "No favorite thoughts yet."
-
-                        } else if (
-                            searchText.isNotEmpty()
-                        ) {
-
-                            "No matching thoughts."
-
-                        } else {
-
-                            "Nothing here yet."
-                        },
-
-                    fontSize =
-                        19.sp,
-
-                    fontWeight =
-                        FontWeight.SemiBold
-                )
-
-
-                Spacer(
-                    modifier =
-                        Modifier.height(6.dp)
-                )
-
-
-                Text(
-
-                    text =
-
-                        if (
-                            selectedFilter ==
-                            "FAVORITES"
-                        ) {
-
-                            "Tap ☆ on a thought to save it here."
-
-                        } else if (
-                            searchText.isNotEmpty()
-                        ) {
-
-                            "Try another search."
-
-                        } else {
-
-                            "Your saved thoughts will appear here."
-                        },
-
-                    color =
-                        MaterialTheme.colorScheme
-                            .onSurfaceVariant
-                )
-            }
-
-        } else {
-
-
-            LazyColumn(
-
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-
-                verticalArrangement =
-                    Arrangement.spacedBy(12.dp)
-            ) {
-
-                items(
-
-                    items =
-                        filteredDumps,
-
-                    key = {
-                        it.id
-                    }
-
-                ) { dump ->
-
-
-                    ThoughtCard(
-
-                        dump =
-                            dump,
-
-                        isFavorite =
-                            favoriteIds.contains(
-                                dump.id
-                            ),
-
-                        timestamp =
-                            getTimestamp(
-                                preferences,
-                                dump.id
-                            ),
-
-                        onFavorite = {
-
-                            val updated =
-                                favoriteIds
-                                    .toMutableSet()
-
-
-                            if (
-                                updated.contains(
-                                    dump.id
-                                )
-                            ) {
-
-                                updated.remove(
-                                    dump.id
-                                )
-
-                            } else {
-
-                                updated.add(
-                                    dump.id
-                                )
-                            }
-
-
-                            favoriteIds =
-                                updated
-
-
-                            saveFavoriteIds(
-
-                                preferences,
-
-                                updated
-                            )
-                        },
-
-
-                        onEdit = {
-
-                            editingDump =
-                                dump
-                        },
-
-
-                        onDelete = {
-
-                            deletingDump =
-                                dump
-                        }
-                    )
-                }
-            }
-        }
-    }
-
-
-    // EDIT DIALOG
-
-    editingDump?.let { dump ->
-
-        EditThoughtDialog(
-
-            dump =
-                dump,
-
-            onDismiss = {
-
-                editingDump =
-                    null
-            },
-
-            onSave = { newText ->
-
-                coroutineScope.launch {
-
-                    database.dumpDao()
-                        .updateDump(
-
-                            dump.copy(
-                                text =
-                                    newText.trim()
-                            )
-                        )
-
-                    savedDumps =
-                        database.dumpDao()
-                            .getAllDumps()
-
-                    editingDump =
-                        null
-                }
-            }
-        )
-    }
-
-
-    // DELETE CONFIRMATION
-
-    deletingDump?.let { dump ->
-
-        DeleteConfirmationDialog(
-
-            onDismiss = {
-
-                deletingDump =
-                    null
-            },
-
-            onConfirm = {
-
-                coroutineScope.launch {
-
-                    database.dumpDao()
-                        .deleteDump(
-                            dump
-                        )
-
-
-                    // Remove favorite
-
-                    val updated =
-                        favoriteIds
-                            .toMutableSet()
-
-                    updated.remove(
-                        dump.id
-                    )
-
-                    favoriteIds =
-                        updated
-
-
-                    saveFavoriteIds(
-
-                        preferences,
-
-                        updated
-                    )
-
-
-                    // Remove timestamp
-
-                    removeTimestamp(
-
-                        preferences,
-
-                        dump.id
-                    )
-
-
-                    savedDumps =
-                        database.dumpDao()
-                            .getAllDumps()
-
-
-                    deletingDump =
-                        null
-                }
-            }
-        )
-    }
-}
-
-
-// ============================================================
-// THOUGHT CARD
-// ============================================================
-
-@Composable
-fun ThoughtCard(
-    dump: Dump,
-    isFavorite: Boolean,
-    timestamp: Long?,
-    onFavorite: () -> Unit,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit
-) {
-
-    Card(
-
-        modifier =
-            Modifier.fillMaxWidth(),
-
-        shape =
-            RoundedCornerShape(18.dp),
-
-        colors =
-            CardDefaults.cardColors(
-
-                containerColor =
-                    MaterialTheme.colorScheme
-                        .surfaceVariant
-            ),
-
-        elevation =
-            CardDefaults.cardElevation(
-                defaultElevation = 2.dp
-            )
-    ) {
-
-        Column(
-
-            modifier =
-                Modifier.padding(16.dp)
-        ) {
-
-
-            // TOP ROW
-
-            Row(
-
-                modifier =
-                    Modifier.fillMaxWidth(),
-
-                verticalAlignment =
-                    Alignment.Top
-            ) {
-
-                Text(
-
-                    text =
-                        dump.text,
-
-                    modifier =
-                        Modifier.weight(1f),
-
-                    fontSize =
-                        16.sp,
-
-                    lineHeight =
-                        23.sp
-                )
-
-
-                IconButton(
-
-                    onClick =
-                        onFavorite
                 ) {
 
-                    Text(
-
-                        text =
-
-                            if (
-                                isFavorite
+                    Scaffold(
+                        modifier =
+                            Modifier.fillMaxSize(),
+                        containerColor =
+                            Color.Transparent,
+                        contentColor =
+                            BrainDumpTheme.colors.textPrimary,
+                        bottomBar = {
+                            AnimatedVisibility(
+                                visible = route.isTab,
+                                enter =
+                                    if (reduceMotion) EnterTransition.None
+                                    else slideInVertically(tween(BdMotion.SLOW, easing = BdMotion.Emphasized)) { it } +
+                                        expandVertically(tween(BdMotion.SLOW, easing = BdMotion.Emphasized)) +
+                                        fadeIn(tween(BdMotion.BASE)),
+                                exit =
+                                    if (reduceMotion) ExitTransition.None
+                                    else slideOutVertically(tween(BdMotion.BASE, easing = BdMotion.Exit)) { it } +
+                                        shrinkVertically(tween(BdMotion.BASE, easing = BdMotion.Exit)) +
+                                        fadeOut(tween(BdMotion.FAST))
                             ) {
+                                BdNavBar(
+                                    items = listOf(
+                                        BdNavItem("Dump", BdIcons.Pen),
+                                        BdNavItem("Library", BdIcons.Library),
+                                        BdNavItem("Settings", BdIcons.Settings)
+                                    ),
+                                    selectedIndex = when (route) {
+                                        AppRoute.Library -> 1
+                                        AppRoute.Settings -> 2
+                                        else -> 0
+                                    },
+                                    onSelect = {
+                                        go(
+                                            when (it) {
+                                                1 -> AppRoute.Library
+                                                2 -> AppRoute.Settings
+                                                else -> AppRoute.Dump
+                                            }
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    ) { innerPadding ->
 
-                                "⭐"
-
-                            } else {
-
-                                "☆"
+                        AnimatedContent(
+                            targetState = route,
+                            modifier = Modifier.fillMaxSize(),
+                            transitionSpec = {
+                                if (reduceMotion) {
+                                    fadeIn(snap()) togetherWith fadeOut(snap())
+                                } else {
+                                    // Opening a pushed screen or moving to a tab on the right travels forward.
+                                    val forward = initialState.isForwardTo(targetState)
+                                    val dir = if (forward) 1 else -1
+                                    (
+                                        fadeIn(tween(BdMotion.SLOW, delayMillis = 60, easing = BdMotion.Standard)) +
+                                            slideInHorizontally(tween(BdMotion.SLOW, easing = BdMotion.Emphasized)) { (it * 0.10f * dir).toInt() } +
+                                            scaleIn(tween(BdMotion.SLOW, easing = BdMotion.Standard), initialScale = 0.98f)
+                                        ) togetherWith (
+                                        fadeOut(tween(BdMotion.BASE, easing = BdMotion.Exit)) +
+                                            slideOutHorizontally(tween(BdMotion.SLOW, easing = BdMotion.Emphasized)) { (-it * 0.06f * dir).toInt() }
+                                        )
+                                }
                             },
+                            label = "routeTransition"
+                        ) { target ->
 
-                        fontSize =
-                            25.sp
-                    )
-                }
-            }
-
-
-            Spacer(
-                modifier =
-                    Modifier.height(8.dp)
-            )
-
-
-            // DATE
-
-            Text(
-
-                text =
-                    formatTimestamp(
-                        timestamp
-                    ),
-
-                fontSize =
-                    12.sp,
-
-                color =
-                    MaterialTheme.colorScheme
-                        .onSurfaceVariant
-            )
-
-
-            Spacer(
-                modifier =
-                    Modifier.height(8.dp)
-            )
-
-
-            // ACTIONS
-
-            Row(
-
-                modifier =
-                    Modifier.fillMaxWidth(),
-
-                horizontalArrangement =
-                    Arrangement.End
-            ) {
-
-                TextButton(
-                    onClick =
-                        onEdit
-                ) {
-
-                    Text(
-                        "Edit"
-                    )
-                }
-
-
-                TextButton(
-                    onClick =
-                        onDelete
-                ) {
-
-                    Text(
-                        "Delete"
-                    )
+                            screenState.SaveableStateProvider(target) {
+                                val content = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)
+                                when (target) {
+                                    AppRoute.Dump -> DumpScreen(
+                                        modifier = content,
+                                        database = database,
+                                        onOpenSettings = { go(AppRoute.Settings) },
+                                        onOpenAssistant = { task ->
+                                            pendingTask = task
+                                            go(AppRoute.Assistant)
+                                        },
+                                        onOpenReminders = { go(AppRoute.Reminders) }
+                                    )
+                                    AppRoute.Library -> LibraryScreen(
+                                        database, onCapture = { go(AppRoute.Dump) }, modifier = content
+                                    )
+                                    AppRoute.Settings -> SettingsScreen(
+                                        modifier = content,
+                                        themeMode = themeMode,
+                                        onThemeChanged = {
+                                            themeMode = it
+                                            ThemePrefs.save(preferences, it)
+                                        },
+                                        onOpenReminders = { go(AppRoute.Reminders) },
+                                        onOpenAssistant = {
+                                            pendingTask = null
+                                            go(AppRoute.Assistant)
+                                        }
+                                    )
+                                    AppRoute.Assistant -> AssistantScreen(
+                                        database = database,
+                                        initialTask = pendingTask,
+                                        onTaskConsumed = { pendingTask = null },
+                                        onBack = { go(origin) },
+                                        modifier = content
+                                    )
+                                    AppRoute.Reminders -> RemindersScreen(
+                                        database, onBack = { go(origin) }, modifier = content
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 }
-
-
-// ============================================================
-// FILTER BUTTON
-// ============================================================
-
-@Composable
-fun FilterButton(
-    text: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier
-) {
-    Button(
-        onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = if (selected) {
-                if (text.contains("Favorites")) {
-                    Color(0xFFFFC107)
-                } else {
-                    MaterialTheme.colorScheme.primaryContainer
-                }
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant
-            },
-            contentColor = if (selected && text.contains("Favorites")) {
-                Color.Black
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            }
-        )
-    ) {
-        Text(text)
-    }
-}
-
 
 // ============================================================
 // EDIT DIALOG
@@ -1413,92 +360,37 @@ fun EditThoughtDialog(
     onSave: (String) -> Unit
 ) {
 
-    var editedText by remember {
-
-        mutableStateOf(
-            dump.text
-        )
+    var editedText by rememberSaveable(dump.id) {
+        mutableStateOf(dump.text)
     }
 
+    BdDialog(onDismiss = onDismiss) { close ->
 
-    AlertDialog(
+        BdDialogTitle("Edit thought")
 
-        onDismissRequest =
-            onDismiss,
+        OutlinedTextField(
+            value = editedText,
+            onValueChange = { editedText = it },
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 4,
+            maxLines = 8,
+            shape = RoundedCornerShape(16.dp),
+            label = { Text("Your thought") }
+        )
 
-        title = {
-
-            Text(
-                "Edit thought"
-            )
-        },
-
-        text = {
-
-            OutlinedTextField(
-
-                value =
-                    editedText,
-
-                onValueChange = {
-
-                    editedText =
-                        it
-                },
-
-                modifier =
-                    Modifier.fillMaxWidth(),
-
-                minLines =
-                    4,
-
-                label = {
-
-                    Text(
-                        "Your thought"
-                    )
-                }
-            )
-        },
-
-        confirmButton = {
-
-            TextButton(
-
+        BdDialogActions {
+            BdDialogButton(text = "Cancel", onClick = close)
+            BdDialogButton(
+                text = "Save",
+                style = BdDialogButtonStyle.Primary,
+                enabled = editedText.isNotBlank(),
                 onClick = {
-
-                    if (
-                        editedText
-                            .isNotBlank()
-                    ) {
-
-                        onSave(
-                            editedText
-                        )
-                    }
+                    onSave(editedText)
+                    close()
                 }
-            ) {
-
-                Text(
-                    "Save"
-                )
-            }
-        },
-
-        dismissButton = {
-
-            TextButton(
-
-                onClick =
-                    onDismiss
-            ) {
-
-                Text(
-                    "Cancel"
-                )
-            }
+            )
         }
-    )
+    }
 }
 
 
@@ -1512,248 +404,23 @@ fun DeleteConfirmationDialog(
     onConfirm: () -> Unit
 ) {
 
-    AlertDialog(
+    BdDialog(onDismiss = onDismiss) { close ->
 
-        onDismissRequest =
-            onDismiss,
+        BdDialogTitle("Delete thought?")
 
-        title = {
+        BdDialogBody("This thought and its linked reminders will be permanently removed.")
 
-            Text(
-                "Delete thought?"
-            )
-        },
-
-        text = {
-
-            Text(
-                "This thought will be permanently removed."
-            )
-        },
-
-        confirmButton = {
-
-            TextButton(
-                onClick =
-                    onConfirm
-            ) {
-
-                Text(
-                    "Delete"
-                )
-            }
-        },
-
-        dismissButton = {
-
-            TextButton(
-                onClick =
-                    onDismiss
-            ) {
-
-                Text(
-                    "Cancel"
-                )
-            }
-        }
-    )
-}
-
-
-// ============================================================
-// SETTINGS
-// ============================================================
-
-@Composable
-fun SettingsScreen(
-    modifier: Modifier,
-    darkMode: Boolean,
-    onThemeChanged: (Boolean) -> Unit
-) {
-
-    Column(
-
-        modifier = modifier
-            .fillMaxSize()
-            .padding(20.dp)
-            .navigationBarsPadding()
-    ) {
-
-
-        Text(
-
-            text =
-                "⚙️ Settings",
-
-            fontSize =
-                26.sp,
-
-            fontWeight =
-                FontWeight.Bold
-        )
-
-
-        Spacer(
-            modifier =
-                Modifier.height(8.dp)
-        )
-
-
-        Text(
-
-            text =
-                "Customize your Brain Dump experience.",
-
-            color =
-                MaterialTheme.colorScheme
-                    .onSurfaceVariant
-        )
-
-
-        Spacer(
-            modifier =
-                Modifier.height(24.dp)
-        )
-
-
-        // THEME
-
-        Card(
-
-            modifier =
-                Modifier.fillMaxWidth(),
-
-            shape =
-                RoundedCornerShape(
-                    18.dp
-                )
-        ) {
-
-            Row(
-
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-
-                verticalAlignment =
-                    Alignment.CenterVertically
-            ) {
-
-                Column(
-
-                    modifier =
-                        Modifier.weight(1f)
-                ) {
-
-                    Text(
-
-                        text =
-                            "Dark mode",
-
-                        fontSize =
-                            18.sp,
-
-                        fontWeight =
-                            FontWeight.Bold
-                    )
-
-
-                    Text(
-
-                        text =
-
-                            if (darkMode) {
-
-                                "Dark theme is enabled"
-
-                            } else {
-
-                                "Light theme is enabled"
-                            },
-
-                        color =
-                            MaterialTheme.colorScheme
-                                .onSurfaceVariant
-                    )
+        BdDialogActions {
+            BdDialogButton(text = "Cancel", onClick = close)
+            BdDialogButton(
+                text = "Delete",
+                style = BdDialogButtonStyle.Destructive,
+                haptic = com.example.braindump.ui.motion.BdHaptic.Confirm,
+                onClick = {
+                    onConfirm()
+                    close()
                 }
-
-
-                Switch(
-
-                    checked =
-                        darkMode,
-
-                    onCheckedChange =
-                        onThemeChanged
-                )
-            }
-        }
-
-
-        Spacer(
-            modifier =
-                Modifier.height(12.dp)
-        )
-
-
-        // ABOUT
-
-        Card(
-
-            modifier =
-                Modifier.fillMaxWidth(),
-
-            shape =
-                RoundedCornerShape(
-                    18.dp
-                )
-        ) {
-
-            Column(
-
-                modifier =
-                    Modifier.padding(18.dp)
-            ) {
-
-                Text(
-
-                    text =
-                        "Brain Dump",
-
-                    fontSize =
-                        18.sp,
-
-                    fontWeight =
-                        FontWeight.Bold
-                )
-
-
-                Spacer(
-                    modifier =
-                        Modifier.height(6.dp)
-                )
-
-
-                Text(
-                    "Your personal space to clear your mind."
-                )
-
-
-                Spacer(
-                    modifier =
-                        Modifier.height(8.dp)
-                )
-
-
-                Text(
-                    "Version 2.0"
-                )
-
-
-                Text(
-                    "Built with Kotlin + Jetpack Compose."
-                )
-            }
+            )
         }
     }
 }
@@ -1919,141 +586,6 @@ fun formatTimestamp(
                 "dd MMM yyyy • hh:mm a",
                 Locale.getDefault()
             ).format(date)
-        }
-    }
-}
-
-
-// ============================================================
-// LOCAL AI TEST - GEMMA 3 1B
-// ============================================================
-
-@Composable
-fun LocalAITestSection() {
-    val context = androidx.compose.ui.platform.LocalContext.current
-
-    val aiManager = remember {
-        com.example.braindump.ai.LocalAIManager(
-            context.applicationContext
-        )
-    }
-
-    val scope = rememberCoroutineScope()
-
-    var loading by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("AI not initialized") }
-    var response by remember { mutableStateOf("") }
-
-    DisposableEffect(aiManager) {
-        onDispose {
-            aiManager.close()
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 16.dp)
-    ) {
-        Text(
-            text = "🤖 BrainDump Local AI",
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Text(
-            text = "Powered by Gemma 3 1B · On-device AI",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 13.sp
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Button(
-            onClick = {
-                if (!loading) {
-                    scope.launch {
-                        loading = true
-                        response = ""
-                        status = "Loading Gemma model..."
-
-                        try {
-                            val initialization = aiManager.initialize()
-
-                            initialization.fold(
-                                onSuccess = {
-                                    status = "Gemma loaded. Generating response..."
-
-                                    val result = aiManager.generateResponse(
-                                        "Give me three practical ways to " +
-                                                "organize my thoughts. Keep your answer concise."
-                                    )
-
-                                    result.fold(
-                                        onSuccess = {
-                                            response = it
-                                            status = "Response generated successfully!"
-                                        },
-                                        onFailure = {
-                                            status = "Generation failed: ${it.message}"
-                                        }
-                                    )
-                                },
-                                onFailure = {
-                                    status = "Model loading failed: ${it.message}"
-                                }
-                            )
-                        } catch (e: Exception) {
-                            status = "Error: ${e.message}"
-                        } finally {
-                            loading = false
-                        }
-                    }
-                }
-            },
-            enabled = !loading,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                if (loading) "⏳ Running Gemma..."
-                else "🧠 Test Local AI"
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Text(
-            text = status,
-            color = MaterialTheme.colorScheme.primary,
-            fontSize = 13.sp
-        )
-
-        if (response.isNotBlank()) {
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Card(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp)
-                ) {
-                    Text(
-                        text = "Gemma's Response",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Text(
-                        text = response,
-                        fontSize = 15.sp,
-                        lineHeight = 23.sp
-                    )
-                }
-            }
         }
     }
 }

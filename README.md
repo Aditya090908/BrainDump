@@ -1,5 +1,9 @@
 # BrainDump
 
+**Target release — BrainDump 2.0 / Phase 3.7**
+
+The Android application module targets version name `2.0` and version code `2` under the existing application ID `com.example.braindump`.
+
 <p align="center"><strong>A private space to capture thoughts, organize ideas, and remember what matters.</strong></p>
 
 <p align="center">
