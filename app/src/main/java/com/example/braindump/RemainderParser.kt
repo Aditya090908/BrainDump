@@ -147,14 +147,17 @@ object ReminderParser {
     /** Next occurrence strictly after [now], keeping the time of day of [from]. */
     fun nextRepeat(from: Long, repeat: RepeatKind, now: Long, zone: TimeZone = TimeZone.getDefault()): Long {
         if (repeat == RepeatKind.NONE) return from
-        val c = Calendar.getInstance(zone)
-        c.timeInMillis = from
-        var guard = 0
-        while (c.timeInMillis <= now && guard < 400) {
-            c.add(Calendar.DAY_OF_YEAR, if (repeat == RepeatKind.DAILY) 1 else 7)
-            guard++
-        }
-        return c.timeInMillis
+        if (from > now) return from
+        val zoneId = zone.toZoneId()
+        val start = java.time.Instant.ofEpochMilli(from).atZone(zoneId)
+        val today = java.time.Instant.ofEpochMilli(now).atZone(zoneId).toLocalDate()
+        val interval = if (repeat == RepeatKind.DAILY) 1L else 7L
+        val days = today.toEpochDay() - start.toLocalDate().toEpochDay()
+        val offset = days / interval * interval
+        // Compute from the original wall time, even if an intervening DST gap skipped it.
+        val candidate = start.plusDays(offset).toInstant().toEpochMilli()
+        return if (candidate > now) candidate
+        else start.plusDays(offset + interval).toInstant().toEpochMilli()
     }
 
     fun analyze(

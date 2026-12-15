@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -123,15 +124,20 @@ fun DumpScreen(
     val now = rememberReminderTime(reminders)
     val nextReminder = reminders.firstOrNull { !it.completed && it.reminderTime > now }
     val scheduled by ReminderScheduler.scheduledTimes.collectAsState()
-    var override by remember { mutableStateOf<ParsedReminder?>(null) }
-    var reminderOff by remember { mutableStateOf(false) }
-    var editorOpen by remember { mutableStateOf(false) }
+    // Key each choice to the draft. Restoring the same text must not re-enable a dismissed alarm.
+    var override by rememberSaveable(text, stateSaver = listSaver<ParsedReminder?, Any>(
+        save = { value -> value?.let { listOf(it.title, it.reminderTime, it.repeat.name) }.orEmpty() },
+        restore = { if (it.isEmpty()) null else ParsedReminder(it[0] as String, it[1] as Long, RepeatKind.valueOf(it[2] as String)) }
+    )) { mutableStateOf<ParsedReminder?>(null) }
+    var reminderOff by rememberSaveable(text) { mutableStateOf(false) }
+    var editorOpen by rememberSaveable(text) { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     var newId by remember { mutableStateOf<Int?>(null) }
     var savedTick by remember { mutableIntStateOf(0) }
     var showSaved by remember { mutableStateOf(false) }
 
-    val analysis = remember(text) { ReminderParser.analyze(text.trim()) }
+    val draftTime = rememberSaveable(text) { System.currentTimeMillis() }
+    val analysis = remember(text, draftTime) { ReminderParser.analyze(text.trim(), draftTime) }
     val detected: ParsedReminder? =
         if (reminderOff) null else override ?: (analysis as? ReminderParseResult.Found)?.reminder
     val rejection = (analysis as? ReminderParseResult.Rejected)?.takeIf { !reminderOff && override == null }
@@ -143,12 +149,6 @@ fun DumpScreen(
     LaunchedEffect(detected) { if (detected != null) lastDetected = detected }
     LaunchedEffect(rejection) { if (rejection != null) lastRejection = rejection }
     LaunchedEffect(result) { if (result != null) lastResult = result }
-
-    // New text means a new analysis: forget manual edits made to the previous one.
-    LaunchedEffect(text) {
-        override = null
-        reminderOff = false
-    }
 
     LaunchedEffect(savedTick) {
         if (savedTick > 0) {

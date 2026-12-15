@@ -1,4 +1,4 @@
-# 🧠 BrainDump 2.1.0
+# 🧠 BrainDump 2.1.1 candidate
 
 ### Your thoughts. Your memory. Your private AI.
 
@@ -9,7 +9,7 @@ Built with Kotlin, Jetpack Compose, Room Database, and Google's LiteRT-LM runtim
 Your saved thoughts stay on your device, and AI inference runs locally without requiring a cloud AI API.
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-2.1.0-8B5CF6?style=for-the-badge" alt="Version 2.1.0" />
+  <img src="https://img.shields.io/badge/Candidate-2.1.1-8B5CF6?style=for-the-badge" alt="Candidate 2.1.1" />
   <img src="https://img.shields.io/badge/Platform-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android" />
   <img src="https://img.shields.io/badge/Language-Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/AI-Gemma%203-4285F4?style=for-the-badge" alt="Gemma 3" />
@@ -74,7 +74,7 @@ It also indicates how many thoughts were actually used, rather than pretending i
 - Reduced-motion support.
 
 ### 🔒 Privacy & Offline-First Design
-- Saved thoughts are stored locally.
+- Saved thoughts are stored locally. This candidate opts out of Android backup and device transfer. Keep a separate copy of important notes before changing devices.
 - Gemma inference runs on-device.
 - No cloud AI API is required for local inference.
 - No internet connection is required for inference once the model is installed.
@@ -156,8 +156,8 @@ The model does not automatically access your database. The application retrieves
 | Setting | Value |
 |---|---|
 | Application ID | `com.example.braindump` |
-| Version name | `2.1.0` |
-| Version code | `3` |
+| Candidate version | `2.1.1` |
+| Version code | `4` |
 | Minimum Android SDK | 26 (Android 8.0) |
 | Compile SDK | 37 |
 | Target SDK | 37 |
@@ -178,7 +178,7 @@ Device compatibility and AI performance depend on available memory, hardware, an
 1. Download the APK from GitHub Releases.
 2. Install it on your Android device.
 3. Open BrainDump.
-4. Make sure the Gemma model is installed before using the local AI assistant.
+4. Install Gemma for generated answers. In the 2.1.1 candidate you can also ask to set or list reminders when the model is unavailable. Confirm the proposed time before saving.
 
 ### Option 2 — Build from Source
 
@@ -207,6 +207,8 @@ Generated APK location:
 ```text
 app/build/outputs/apk/debug/app-debug.apk
 ```
+
+See the [engineering audit and release checklist](PRODUCTION_READINESS.md) for signing, testing and upgrade details.
 
 ### Installing the Gemma Model
 
@@ -251,7 +253,7 @@ Model provisioning is separate from the application APK. Once installed, inferen
 - [ ] More advanced personal knowledge retrieval
 - [ ] Improved task and reminder workflows
 - [ ] Further device compatibility and performance testing
-- [ ] Production release build and distribution
+- [x] Signed APK distribution through GitHub Releases
 
 ---
 

@@ -38,6 +38,15 @@ object AiRuntime {
         object Loading : ModelState()
         object Ready : ModelState()
         data class Failed(val message: String, val modelMissing: Boolean) : ModelState()
+
+        fun accepts(text: String): Boolean = when (this) {
+            Ready -> true
+            is Failed -> when (AssistantIntentClassifier.classify(text.trim())) {
+                AssistantIntent.REMIND, AssistantIntent.UPCOMING -> true
+                else -> false
+            }
+            else -> false
+        }
     }
 
     enum class Role { User, Assistant }
@@ -190,8 +199,8 @@ object AiRuntime {
     }
 
     private fun start(request: Request, retry: Boolean = false): Boolean {
-        if (phase.value != null || state.value != ModelState.Ready || !generationLock.tryLock()) return false
-        if (state.value != ModelState.Ready) {
+        if (phase.value != null || !generationLock.tryLock()) return false
+        if (!state.value.accepts(request.text) || (request.task != null && state.value != ModelState.Ready)) {
             generationLock.unlock()
             return false
         }
@@ -334,7 +343,11 @@ object AiRuntime {
             if (items.size == 1 && task == QuickTask.SUMMARISE) 2300 else ThoughtContext.PER_THOUGHT_MAX)
         val sources = context.sources()
         val prompt = when (task) {
-            QuickTask.SUMMARISE -> AiPrompts.summariseAll(context)
+            QuickTask.SUMMARISE -> {
+                val summary = AiPrompts.savedSummary(context)
+                val selection = if (summary.needsSelection) generate(summary.prompt, token) else ""
+                return Answer(summary.render(selection), "Summary · saved excerpts", sources)
+            }
             QuickTask.EXTRACT_TASKS -> AiPrompts.extractTasks(context)
             QuickTask.DEADLINES -> AiPrompts.deadlines(context, System.currentTimeMillis())
             QuickTask.CATEGORISE -> AiPrompts.categorise(context)

@@ -97,10 +97,27 @@ class OfflineAssistantTest {
 
     @Test fun repeatsAfterDelayAndCaseChangesAreBlocked() {
         val saved = Reminder(1, 0, "Test Atlas", "Remind me in 1 minute to test Atlas", 125000)
-        assertTrue(saved.matchesRequest(saved.copy(title = "test atlas.", reminderTime = 186000)))
-        assertTrue(saved.matchesRequest(saved.copy(originalText = "different words", reminderTime = 126000)))
-        assertFalse(saved.matchesRequest(saved.copy(originalText = "tomorrow", reminderTime = 212000)))
-        assertFalse(saved.copy(completed = true).matchesRequest(saved))
+        assertTrue(saved.matchesRequest(saved.copy(title = "test atlas.", reminderTime = 186000), 120000))
+        assertTrue(saved.matchesRequest(saved.copy(originalText = "different words", reminderTime = 126000), 120000))
+        assertFalse(saved.matchesRequest(saved.copy(originalText = "tomorrow", reminderTime = 212000), 120000))
+        assertFalse(saved.copy(completed = true).matchesRequest(saved, 120000))
+    }
+
+    @Test fun expiredRequestDoesNotBlockAnotherRelativeReminder() {
+        val old = Reminder(1, 0, "Tea", "Remind me in 1 minute to make tea", 125000)
+        val fresh = old.copy(id = 0, reminderTime = 185000)
+        assertFalse(old.matchesRequest(fresh, 125000))
+        assertFalse(old.matchesRequest(fresh, 126000))
+    }
+
+    @Test fun onlyDeterministicReminderCommandsWorkWithoutGemma() {
+        val missing = AiRuntime.ModelState.Failed("Missing", true)
+        assertTrue(missing.accepts("Remind me tomorrow at 7 PM to study"))
+        assertTrue(missing.accepts("Summarize my upcoming reminders"))
+        assertFalse(missing.accepts("What are my thoughts about school?"))
+        assertFalse(missing.accepts("How do I set a reminder?"))
+        assertFalse(AiRuntime.ModelState.Loading.accepts("List my upcoming reminders"))
+        assertTrue(AiRuntime.ModelState.Ready.accepts("Write a poem"))
     }
 
     @Test fun preflightRejectsMissingAndIncompleteModel() {

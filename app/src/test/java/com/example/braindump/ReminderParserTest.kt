@@ -16,6 +16,21 @@ class ReminderParserTest {
 
     private val now = at(2026, 11, 18, 14, 0)
 
+    @Test fun longInactivePeriodsStillProduceTheNextDailyAndWeeklyAlarm() {
+        val past = at(2010, 11, 17, 13, 30) // Wednesday
+        assertEquals(at(2026, 11, 19, 13, 30), ReminderParser.nextRepeat(past, RepeatKind.DAILY, now, zone))
+        assertEquals(at(2026, 11, 25, 13, 30), ReminderParser.nextRepeat(past, RepeatKind.WEEKLY, now, zone))
+    }
+
+    @Test fun interveningSpringClockChangeDoesNotShiftLaterWallTime() {
+        val ny = TimeZone.getTimeZone("America/New_York")
+        fun local(day: Int, hour: Int) = Calendar.getInstance(ny).apply {
+            clear()
+            set(2026, Calendar.MARCH, day, hour, 30)
+        }.timeInMillis
+        assertEquals(local(9, 2), ReminderParser.nextRepeat(local(7, 2), RepeatKind.DAILY, local(8, 4), ny))
+    }
+
     private fun analyze(text: String) = ReminderParser.analyze(text, now, zone)
 
     private fun found(text: String): ParsedReminder {
