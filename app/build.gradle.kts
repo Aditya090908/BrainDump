@@ -14,13 +14,12 @@ android {
     defaultConfig {
         applicationId = "com.example.braindump"
 
-        // ML Kit GenAI requires Android 8.0+
         minSdk = 26
 
         targetSdk = 37
 
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 3
+        versionName = "2.1.0"
 
         testInstrumentationRunner =
             "androidx.test.runner.AndroidJUnitRunner"
@@ -68,15 +67,6 @@ dependencies {
 
     implementation(
         "androidx.sqlite:sqlite-framework:2.7.0"
-    )
-
-
-    // =========================================================
-    // ON-DEVICE AI — GEMINI NANO / AICORE
-    // =========================================================
-
-    implementation(
-        "com.google.mlkit:genai-prompt:1.0.0-beta2"
     )
 
 

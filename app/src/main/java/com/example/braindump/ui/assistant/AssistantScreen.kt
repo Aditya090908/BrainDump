@@ -72,7 +72,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.braindump.BrainDumpDatabase
-import com.example.braindump.Dump
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.example.braindump.ai.ThoughtItem
+import com.example.braindump.ui.components.BdDialog
+import com.example.braindump.ui.components.BdDialogTitle
+import com.example.braindump.ui.reminders.rememberNotificationPermissionRequester
 import com.example.braindump.ai.AiRuntime
 import com.example.braindump.ai.AiPrompts
 import com.example.braindump.ui.common.AppSignals
@@ -120,11 +125,18 @@ fun AssistantScreen(
 
     val state by AiRuntime.state.collectAsState()
     val messages by AiRuntime.messages.collectAsState()
-    val busy by AiRuntime.busy.collectAsState()
+    val phase by AiRuntime.phase.collectAsState()
+    val busy = phase != null
+    val focus = LocalFocusManager.current
+    var source by remember { mutableStateOf<ThoughtItem?>(null) }
+    var confirmationId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val requestPermission = rememberNotificationPermissionRequester {
+        confirmationId?.let { AiRuntime.resolveProposal(it, true, database) }
+        confirmationId = null
+    }
     val scopeIds by AiRuntime.scopeIds.collectAsState()
 
-    var input by remember { mutableStateOf("") }
-    var thoughts by remember { mutableStateOf<List<Dump>>(emptyList()) }
+    var input by rememberSaveable { mutableStateOf("") }
     var showScope by remember { mutableStateOf(false) }
     var inputFocused by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -138,15 +150,11 @@ fun AssistantScreen(
     LaunchedEffect(foreground, state) {
         if (foreground && state == AiRuntime.ModelState.NotLoaded) AiRuntime.ensureLoaded()
     }
-    LaunchedEffect(Unit) {
-        thoughts = database.dumpDao().getAllDumps().sortedByDescending { it.id }
-    }
 
     // Quick action launched from the Dump screen: run it once the model is ready.
     LaunchedEffect(initialTask, state, busy) {
         if (initialTask != null && ready && !busy) {
-            AiRuntime.runQuickTask(initialTask, database)
-            onTaskConsumed()
+            if (AiRuntime.runQuickTask(initialTask, database)) onTaskConsumed()
         }
     }
 
@@ -160,8 +168,10 @@ fun AssistantScreen(
     fun send() {
         val text = input.trim()
         if (text.isEmpty() || text.length > AiPrompts.MAX_QUESTION_CHARS || !ready || busy) return
-        input = ""
-        AiRuntime.sendUserMessage(text, database)
+        if (AiRuntime.sendUserMessage(text, database)) {
+            input = ""
+            focus.clearFocus()
+        }
     }
 
     Box(modifier.fillMaxSize()) {
@@ -179,7 +189,7 @@ fun AssistantScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 GlassIconButton(BdIcons.Back, "Back", onBack)
-                Text("Assistant", modifier = Modifier.weight(1f).padding(start = 12.dp), style = t.headline, color = c.textPrimary)
+                Text("BrainDump AI", modifier = Modifier.weight(1f).padding(start = 12.dp), style = t.headline, color = c.textPrimary)
                 AnimatedVisibility(
                     visible = messages.isNotEmpty(),
                     enter = if (reduce) fadeIn(snap()) else fadeIn(BdMotion.base()) + scaleIn(BdMotion.popSpring(), initialScale = 0.6f),
@@ -189,14 +199,14 @@ fun AssistantScreen(
                 }
             }
 
-            ModelStatus(state, onRetry = { AiRuntime.retryLoad() })
+            ModelStatus(state, busy, onRetry = { AiRuntime.retryLoad() })
 
             // Which thoughts the assistant may read
             GlassSurface(
                 Modifier.fillMaxWidth().padding(top = 10.dp).animateContentSize(motionSpec(BdMotion.settleSpring())),
                 shape = RoundedCornerShape(16.dp),
                 elevation = 0.dp,
-                onClick = { showScope = true },
+                onClick = { if (!busy) showScope = true },
                 role = Role.Button,
                 onClickLabel = "Choose which thoughts the assistant can read"
             ) {
@@ -240,11 +250,21 @@ fun AssistantScreen(
                         ) {
                             items(messages, key = { it.id }) { message ->
                                 EnterAnimated(animate = message.id !in knownIds, fromEnd = message.role == AiRuntime.Role.User) {
-                                    MessageBubble(message)
+                                    MessageBubble(
+                                        message, last = messages.lastOrNull()?.id == message.id && !busy,
+                                        onSource = { source = it },
+                                        onConfirm = {
+                                            if (confirmationId == null) {
+                                                confirmationId = message.id
+                                                requestPermission()
+                                            }
+                                        },
+                                        onCancel = { AiRuntime.resolveProposal(message.id, false, database) }
+                                    )
                                 }
                             }
                             if (busy) item(key = "thinking") {
-                                EnterAnimated(animate = true, fromEnd = false) { ThinkingBubble() }
+                                EnterAnimated(animate = true, fromEnd = false) { phase?.let { ThinkingBubble(it.label) } }
                             }
                         }
                     }
@@ -304,9 +324,9 @@ fun AssistantScreen(
                         if (input.isEmpty()) {
                             Crossfade(
                                 targetState = when {
-                                    state is AiRuntime.ModelState.Failed -> "Assistant unavailable"
+                                    state is AiRuntime.ModelState.Failed -> "BrainDump AI unavailable"
                                     !ready -> "Waiting for the model\u2026"
-                                    busy -> "Thinking\u2026"
+                                    busy -> ""
                                     else -> "Ask anything\u2026"
                                 },
                                 animationSpec = motionSpec(BdMotion.base()),
@@ -315,11 +335,11 @@ fun AssistantScreen(
                         }
                     }
                     EmberButton(
-                        text = "Send",
-                        leadingIcon = BdIcons.Send,
-                        onClick = { send() },
-                        enabled = input.isNotBlank() && input.trim().length <= AiPrompts.MAX_QUESTION_CHARS && ready && !busy,
-                        loading = busy
+                        text = if (busy) "Stop" else "Send",
+                        leadingIcon = if (busy) null else BdIcons.Send,
+                        onClick = { if (busy) AiRuntime.cancel() else send() },
+                        enabled = if (busy) phase != AiRuntime.Phase.Scheduling && phase != AiRuntime.Phase.Stopping
+                            else input.isNotBlank() && input.trim().length <= AiPrompts.MAX_QUESTION_CHARS && ready
                     )
                 }
             }
@@ -328,7 +348,19 @@ fun AssistantScreen(
         // (the thought-selection sheet is shown below as a frosted overlay window)
     }
 
+    source?.let { item ->
+        BdDialog(onDismiss = { source = null }) { close ->
+            BdDialogTitle("Saved thought · #${item.id}")
+            SelectionContainer {
+                Text(item.text, Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                    style = t.bodyLarge, color = c.textPrimary)
+            }
+            BdDialogActions { BdDialogButton(text = "Close", onClick = close) }
+        }
+    }
+
     if (showScope) {
+        val thoughts by remember(database) { database.dumpDao().observeDumps() }.collectAsState(initial = emptyList())
         BdSheet(onDismiss = { showScope = false }) { close ->
             Text("Thoughts the assistant can read", style = t.titleLarge, color = c.textPrimary)
             Text(
@@ -386,7 +418,7 @@ private fun EnterAnimated(animate: Boolean, fromEnd: Boolean, content: @Composab
 }
 
 @Composable
-private fun ModelStatus(state: AiRuntime.ModelState, onRetry: () -> Unit) {
+private fun ModelStatus(state: AiRuntime.ModelState, busy: Boolean, onRetry: () -> Unit) {
     val c = BrainDumpTheme.colors
     val t = BrainDumpTheme.type
     val kind = when (state) {
@@ -414,9 +446,9 @@ private fun ModelStatus(state: AiRuntime.ModelState, onRetry: () -> Unit) {
                     Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
                     Text(
                         when (k) {
-                            1 -> "Gemma 3 ready \u00b7 runs offline on this phone"
+                            1 -> if (busy) "Working offline" else "BrainDump AI is ready."
                             2 -> if ((state as? AiRuntime.ModelState.Failed)?.modelMissing == true) "Model file not found" else "Model couldn\u2019t start"
-                            else -> "Loading Gemma 3 on this phone\u2026"
+                            else -> "Starting BrainDump AI..."
                         },
                         Modifier.padding(start = 10.dp),
                         style = t.labelLarge,
@@ -435,7 +467,7 @@ private fun ModelStatus(state: AiRuntime.ModelState, onRetry: () -> Unit) {
                     Text(state.message, style = t.bodySmall, color = c.textSecondary)
                     if (state.modelMissing) {
                         Text(
-                            "Copy gemma3-1b-it-int4.litertlm into that folder, then check again. Saving thoughts and reminders keeps working without it.",
+                            "Copy the complete model file to the path above, then check again. Thoughts and reminders still work.",
                             style = t.bodySmall, color = c.textTertiary
                         )
                     }
@@ -473,9 +505,9 @@ private fun EmptyAssistant(enabled: Boolean, onTask: (AiRuntime.QuickTask) -> Un
         ) {
             Icon(BdIcons.Sparkle, contentDescription = null, modifier = Modifier.size(36.dp), tint = Color.White)
         }
-        Text("Ask your thoughts", style = t.displayMedium.copy(fontSize = 30.sp), color = c.textPrimary)
+        Text("Ask BrainDump AI", style = t.displayMedium.copy(fontSize = 30.sp), color = c.textPrimary)
         Text(
-            "Runs on this phone. It only sees the thoughts included with each request, and says how many.",
+            "Ask about your saved ideas, paste text to rewrite, or try “Remind me tomorrow at 7 PM to study.” Everything runs on this phone.",
             style = t.bodyMedium,
             color = c.textSecondary,
             modifier = Modifier.padding(horizontal = 12.dp)
@@ -500,7 +532,13 @@ private fun EmptyAssistant(enabled: Boolean, onTask: (AiRuntime.QuickTask) -> Un
 }
 
 @Composable
-private fun MessageBubble(message: AiRuntime.ChatMessage) {
+private fun MessageBubble(
+    message: AiRuntime.ChatMessage,
+    last: Boolean,
+    onSource: (ThoughtItem) -> Unit,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit
+) {
     val c = BrainDumpTheme.colors
     val t = BrainDumpTheme.type
     if (message.role == AiRuntime.Role.User) {
@@ -535,7 +573,18 @@ private fun MessageBubble(message: AiRuntime.ChatMessage) {
                     Text(message.text, style = t.bodyLarge, color = c.textPrimary)
                 }
                 message.note?.let { Text(it, style = t.labelMedium, color = c.textTertiary) }
-                if (message.isError) {
+                message.sources.forEachIndexed { index, item ->
+                    BdTextButton(onClick = { onSource(item) }) {
+                        Text("${index + 1}. ${item.text}", maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (last && message.proposal != null) {
+                    BdDialogActions {
+                        BdDialogButton(text = "Cancel", onClick = onCancel)
+                        BdDialogButton(text = "Confirm", style = BdDialogButtonStyle.Primary, onClick = onConfirm)
+                    }
+                }
+                if (last && message.isError) {
                     BdTextButton(onClick = { AiRuntime.retryLast() }) { Text("Try again") }
                 }
             }
@@ -545,7 +594,7 @@ private fun MessageBubble(message: AiRuntime.ChatMessage) {
 
 /** Three softly pulsing dots. They only exist while the model is generating. */
 @Composable
-private fun ThinkingBubble() {
+private fun ThinkingBubble(status: String) {
     val c = BrainDumpTheme.colors
     val t = BrainDumpTheme.type
     val reduce = LocalBdReduceMotion.current
@@ -584,7 +633,7 @@ private fun ThinkingBubble() {
                         .background(c.aiDefault)
                 )
             }
-            Text("Gemma is thinking", Modifier.padding(start = 6.dp), style = t.bodySmall, color = c.textSecondary)
+            Text(status, Modifier.padding(start = 6.dp), style = t.bodySmall, color = c.textSecondary)
         }
     }
 }

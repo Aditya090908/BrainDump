@@ -25,6 +25,9 @@ interface DumpDao {
     @Query("SELECT * FROM Dump ORDER BY id DESC")
     suspend fun getAllDumps(): List<Dump>
 
+    @Query("SELECT * FROM Dump WHERE id < :before ORDER BY id DESC LIMIT :limit")
+    suspend fun memoryPage(before: Long, limit: Int): List<Dump>
+
     @Update
     suspend fun updateDump(dump: Dump)
 

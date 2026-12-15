@@ -18,7 +18,12 @@ data class ContextBundle(
     val totalCount: Int,
     val truncated: Boolean,
     val usedIds: List<Int>
-)
+) {
+    /** Only retain the exact excerpts actually supplied, in prompt order. */
+    fun sources(): List<ThoughtItem> = usedIds.zip(text.lines()) { id, line ->
+        ThoughtItem(id, line.substringAfter(". "))
+    }
+}
 
 /** Pure helpers that turn saved thoughts into prompt context. */
 object ThoughtContext {
@@ -69,35 +74,40 @@ object ThoughtContext {
         "any", "all", "can", "could", "would", "should", "tell", "show", "list", "give", "find",
         "saved", "thought", "thoughts", "note", "notes", "mention", "mentioned", "write", "wrote",
         "say", "said", "ideas", "idea", "into", "than", "then", "them", "they", "there", "their",
-        "my", "me", "i"
+        "my", "me", "i", "do", "save", "remember", "recall", "search", "memories", "memory",
+        "please", "on", "of", "to", "an", "or", "at", "is", "in", "it", "as", "be", "by", "we",
+        "summarize", "summarise", "based", "create", "make", "suggest", "extract", "related"
     )
 
-    private fun tokens(text: String): Set<String> =
-        text.lowercase(Locale.ENGLISH)
-            .split(Regex("""[^a-z0-9]+"""))
-            .filter { it.length >= 3 && it !in STOP_WORDS }
-            .map { if (it.length > 3 && it.endsWith("s")) it.dropLast(1) else it }
-            .toSet()
+    private val word = Regex("""[\p{L}\p{M}\p{N}]+""")
 
-    /**
-     * Keyword retrieval: thoughts sharing words with [question], best match first (ties keep the
-     * incoming newest-first order). Returns an empty list when nothing matches, so callers can say
-     * so instead of letting the model guess.
-     */
+    private fun key(raw: String): String? {
+        val token = raw.lowercase(Locale.ROOT)
+        return when {
+            token.length < 2 || token in STOP_WORDS -> null
+            token == "application" || token == "applications" -> "app"
+            token.length > 3 && token.endsWith("s") && !token.endsWith("ss") -> token.dropLast(1)
+            else -> token
+        }
+    }
+
+    /** Stable sort keeps newer thoughts first for equal scores, including across pages. */
     fun select(question: String, thoughts: List<ThoughtItem>, limit: Int = 10): List<ThoughtItem> {
-        val q = tokens(question)
-        if (q.isEmpty()) return emptyList()
-        return thoughts
-            .map { t ->
-                val words = tokens(t.text)
-                val score = q.count { qt ->
-                    qt in words || (qt.length >= 5 && words.any { it.startsWith(qt) || qt.startsWith(it) && it.length >= 5 })
-                }
-                t to score
-            }
-            .filter { it.second > 0 }
-            .sortedByDescending { it.second }
-            .take(limit)
-            .map { it.first }
+        val terms = word.findAll(question).mapNotNull { key(it.value) }.toSet()
+        if (terms.isEmpty()) return emptyList()
+        return thoughts.mapNotNull { item ->
+            val hits = word.findAll(item.text).mapNotNull { key(it.value) }
+                .filter { it in terms }.toSet()
+            if (hits.isEmpty()) null else item to hits.size
+        }.sortedByDescending { it.second }.take(limit).map { it.first }
+    }
+
+    /** Keep a match near the end of a long note inside the prompt. */
+    fun excerpt(item: ThoughtItem, question: String): ThoughtItem {
+        if (item.text.length <= PER_THOUGHT_MAX) return item
+        val terms = word.findAll(question).mapNotNull { key(it.value) }.toSet()
+        val offset = word.findAll(item.text).firstOrNull { key(it.value) in terms }?.range?.first ?: 0
+        return if (offset < PER_THOUGHT_MAX / 2) item
+        else item.copy(text = "…" + item.text.drop(offset - 120))
     }
 }

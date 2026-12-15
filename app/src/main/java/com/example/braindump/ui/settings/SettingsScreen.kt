@@ -107,7 +107,7 @@ fun SettingsScreen(
         Spacer(Modifier.height(2.dp))
         SectionLabel("Tools")
         SettingsLink(BdIcons.Bell, "Reminders", "Upcoming alerts and delivery settings", onOpenReminders)
-        SettingsLink(BdIcons.Sparkle, "AI Assistant", "Gemma 3 1B · Runs on this device", onOpenAssistant, ai = true)
+        SettingsLink(BdIcons.Sparkle, "BrainDump AI", "Works offline on this device", onOpenAssistant, ai = true)
         Spacer(Modifier.height(2.dp))
         SectionLabel("About")
         GlassSurface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp),

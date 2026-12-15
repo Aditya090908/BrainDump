@@ -32,6 +32,9 @@ interface ReminderDao {
     )
     suspend fun getPendingReminders(): List<Reminder>
 
+    @Query("SELECT * FROM reminders WHERE completed = 0 AND reminderTime >= :now ORDER BY reminderTime LIMIT 6")
+    suspend fun upcoming(now: Long): List<Reminder>
+
     @Update
     suspend fun updateReminder(reminder: Reminder): Int
 

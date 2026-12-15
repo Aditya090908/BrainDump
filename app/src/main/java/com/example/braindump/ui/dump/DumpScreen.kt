@@ -314,7 +314,7 @@ fun DumpScreen(
         }
 
         Spacer(Modifier.height(16.dp))
-        SectionLabel("Ask the Assistant")
+        SectionLabel("Ask BrainDump AI")
         Spacer(Modifier.height(12.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AiPromptChip("Summarise", onClick = { onOpenAssistant(AiRuntime.QuickTask.SUMMARISE) })

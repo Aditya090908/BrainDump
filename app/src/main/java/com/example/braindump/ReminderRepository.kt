@@ -12,7 +12,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-enum class ReminderProblem { TIME_IN_PAST, EXACT_ALARM_PERMISSION, SCHEDULING_FAILED, DATABASE_ERROR }
+enum class ReminderProblem { TIME_IN_PAST, EXACT_ALARM_PERMISSION, SCHEDULING_FAILED, DATABASE_ERROR, DUPLICATE }
 
 /** Result of creating or editing a reminder. [Scheduled] means AlarmManager accepted the alarm. */
 sealed class ReminderOutcome {
@@ -45,13 +45,19 @@ object ReminderRepository {
         thoughtId: Int,
         title: String,
         originalText: String,
-        time: Long
+        time: Long,
+        preventDuplicate: Boolean = false
     ): ReminderOutcome = serialized {
         if (time <= System.currentTimeMillis()) {
             return@serialized ReminderOutcome.NotScheduled(null, ReminderProblem.TIME_IN_PAST, "That time has already passed.")
         }
         val draft = Reminder(thoughtId = thoughtId, title = title, originalText = originalText, reminderTime = time)
         val saved = try {
+            // Check and insert under the same writer lock, including after a permission failure.
+            if (preventDuplicate && database.reminderDao().getPendingReminders().any { it.matchesRequest(draft) }) {
+                return@serialized ReminderOutcome.NotScheduled(null, ReminderProblem.DUPLICATE,
+                    "That reminder is already saved. Check Reminders for its status.")
+            }
             check(thoughtId == 0 || database.dumpDao().exists(thoughtId)) { "Thought no longer exists" }
             val id = database.reminderDao().insertReminder(draft)
             draft.copy(id = id.toInt())
@@ -199,4 +205,12 @@ internal fun Reminder.nextOccurrence(now: Long): Reminder? {
     if (repeat == RepeatKind.NONE) return null
     val next = ReminderParser.nextRepeat(reminderTime, repeat, now)
     return if (next > now) copy(reminderTime = next) else null
+}
+
+internal fun Reminder.matchesRequest(draft: Reminder): Boolean {
+    fun normalized(text: String) = text.trim().trimEnd('.', '!', '?')
+        .replace(Regex("""\s+"""), " ").lowercase()
+    return !completed && normalized(title) == normalized(draft.title) &&
+        (reminderTime / 60_000 == draft.reminderTime / 60_000 ||
+            (originalText.isNotBlank() && normalized(originalText) == normalized(draft.originalText)))
 }

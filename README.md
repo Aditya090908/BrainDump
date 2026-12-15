@@ -1,4 +1,4 @@
-# 🧠 BrainDump 2.0
+# 🧠 BrainDump 2.1.0
 
 ### Your thoughts. Your memory. Your private AI.
 
@@ -9,7 +9,7 @@ Built with Kotlin, Jetpack Compose, Room Database, and Google's LiteRT-LM runtim
 Your saved thoughts stay on your device, and AI inference runs locally without requiring a cloud AI API.
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-2.0-8B5CF6?style=for-the-badge" alt="Version 2.0" />
+  <img src="https://img.shields.io/badge/Version-2.1.0-8B5CF6?style=for-the-badge" alt="Version 2.1.0" />
   <img src="https://img.shields.io/badge/Platform-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android" />
   <img src="https://img.shields.io/badge/Language-Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/AI-Gemma%203-4285F4?style=for-the-badge" alt="Gemma 3" />
@@ -156,8 +156,8 @@ The model does not automatically access your database. The application retrieves
 | Setting | Value |
 |---|---|
 | Application ID | `com.example.braindump` |
-| Version name | `2.0` |
-| Version code | `2` |
+| Version name | `2.1.0` |
+| Version code | `3` |
 | Minimum Android SDK | 26 (Android 8.0) |
 | Compile SDK | 37 |
 | Target SDK | 37 |
@@ -171,7 +171,9 @@ Device compatibility and AI performance depend on available memory, hardware, an
 
 ### Option 1 — Download the APK
 
-**[Download BrainDump 2.0](https://github.com/Aditya090908/BrainDump/releases/tag/v2.0.0)**
+**[Download BrainDump 2.1.0](https://github.com/Aditya090908/BrainDump/releases/tag/v2.1.0)**
+
+> **Upgrading from a debug build?** The release uses a different signing key. Android requires a fresh install. Uninstalling deletes local app data, so save your notes elsewhere first.
 
 1. Download the APK from GitHub Releases.
 2. Install it on your Android device.
@@ -242,7 +244,7 @@ Model provisioning is separate from the application APK. Once installed, inferen
 - [x] Deadline detection and categorization
 - [x] Context-aware retrieval from saved thoughts
 - [x] Model lifecycle and resource management
-- [x] BrainDump 2.0 version update
+- [x] BrainDump 2.1.0 version update
 
 ### Future Improvements
 - [ ] Persistent AI conversation history
@@ -289,5 +291,5 @@ Built with Kotlin, Jetpack Compose, and a passion for private, offline-first AI.
 ---
 
 <p align="center">
-  <strong>BrainDump 2.0 — Think freely. Remember everything.</strong>
+  <strong>BrainDump 2.1.0 — Think freely. Remember everything.</strong>
 </p>
