@@ -24,6 +24,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -73,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.braindump.BrainDumpDatabase
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.example.braindump.ai.ThoughtItem
 import com.example.braindump.ui.components.BdDialog
@@ -139,8 +142,13 @@ fun AssistantScreen(
     var input by rememberSaveable { mutableStateOf("") }
     var showScope by remember { mutableStateOf(false) }
     var inputFocused by remember { mutableStateOf(false) }
+    // The field can stay focused after Back dismisses the keyboard.
+    val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val listState = rememberLazyListState()
     val ready = state is AiRuntime.ModelState.Ready
+    val canSend = remember(input, state) {
+        input.isNotBlank() && input.trim().length <= AiPrompts.MAX_QUESTION_CHARS && state.accepts(input)
+    }
 
     // Messages that already existed when the screen opened appear instantly; new ones animate in.
     val knownIds = remember { AiRuntime.messages.value.map { it.id }.toSet() }
@@ -167,8 +175,9 @@ fun AssistantScreen(
 
     fun send() {
         val text = input.trim()
-        if (text.isEmpty() || text.length > AiPrompts.MAX_QUESTION_CHARS || !ready || busy) return
+        if (!canSend || busy) return
         if (AiRuntime.sendUserMessage(text, database)) {
+            if (initialTask != null) onTaskConsumed()
             input = ""
             focus.clearFocus()
         }
@@ -199,10 +208,18 @@ fun AssistantScreen(
                 }
             }
 
-            ModelStatus(state, busy, onRetry = { AiRuntime.retryLoad() })
+            // Keep fixed controls out of the keyboard's way on compact displays.
+            val unavailable = state is AiRuntime.ModelState.Failed
+            if (!keyboardOpen && !unavailable) {
+                ModelStatus(state, busy, onRetry = { AiRuntime.retryLoad() })
+            } else if (!keyboardOpen && messages.isNotEmpty()) {
+                BdTextButton(onClick = { AiRuntime.retryLoad() }, enabled = !busy) {
+                    Text("Reminders only · Retry model")
+                }
+            }
 
             // Which thoughts the assistant may read
-            GlassSurface(
+            if (!keyboardOpen && !unavailable) GlassSurface(
                 Modifier.fillMaxWidth().padding(top = 10.dp).animateContentSize(motionSpec(BdMotion.settleSpring())),
                 shape = RoundedCornerShape(16.dp),
                 elevation = 0.dp,
@@ -239,7 +256,12 @@ fun AssistantScreen(
                     },
                     label = "conversationSwitch"
                 ) { empty ->
-                    if (empty) {
+                    if (empty && unavailable) {
+                        // The full model path may span many lines. Bound it to the scrollable pane.
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                            ModelStatus(state, busy, onRetry = { AiRuntime.retryLoad() })
+                        }
+                    } else if (empty) {
                         EmptyAssistant(enabled = ready) { task -> AiRuntime.runQuickTask(task, database) }
                     } else {
                         LazyColumn(
@@ -272,7 +294,7 @@ fun AssistantScreen(
             }
 
             // Quick actions while chatting
-            AnimatedVisibility(visible = messages.isNotEmpty(), enter = bdEnterExpand(), exit = bdExitShrink()) {
+            AnimatedVisibility(visible = ready && !keyboardOpen && messages.isNotEmpty(), enter = bdEnterExpand(), exit = bdExitShrink()) {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -313,18 +335,18 @@ fun AssistantScreen(
                         BasicTextField(
                             value = input,
                             onValueChange = { input = it },
-                            enabled = ready && !busy,
+                            enabled = (ready || state is AiRuntime.ModelState.Failed) && !busy,
                             textStyle = t.bodyLarge.copy(color = c.textPrimary),
                             cursorBrush = SolidColor(c.aiDefault),
                             maxLines = 4,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(onSend = { send() }),
-                            modifier = Modifier.fillMaxWidth().onFocusChanged { inputFocused = it.isFocused }
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).onFocusChanged { inputFocused = it.isFocused }
                         )
                         if (input.isEmpty()) {
                             Crossfade(
                                 targetState = when {
-                                    state is AiRuntime.ModelState.Failed -> "BrainDump AI unavailable"
+                                    state is AiRuntime.ModelState.Failed -> "Set or list reminders"
                                     !ready -> "Waiting for the model\u2026"
                                     busy -> ""
                                     else -> "Ask anything\u2026"
@@ -339,7 +361,7 @@ fun AssistantScreen(
                         leadingIcon = if (busy) null else BdIcons.Send,
                         onClick = { if (busy) AiRuntime.cancel() else send() },
                         enabled = if (busy) phase != AiRuntime.Phase.Scheduling && phase != AiRuntime.Phase.Stopping
-                            else input.isNotBlank() && input.trim().length <= AiPrompts.MAX_QUESTION_CHARS && ready
+                            else canSend
                     )
                 }
             }

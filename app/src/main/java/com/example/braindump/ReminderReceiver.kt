@@ -29,7 +29,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 handle(appContext, reminderId, intent)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to handle reminder $reminderId", e)
-                ReminderScheduler.recordDeliveryProblem(appContext, "Reminder failed: ${e.message ?: e.javaClass.simpleName}")
+                ReminderScheduler.recordDeliveryProblem(appContext, "Reminder delivery failed. Check your reminder settings.")
             } finally {
                 pending.finish()
             }
@@ -59,7 +59,7 @@ object ReminderNotifier {
     fun show(context: Context, reminder: Reminder): Boolean {
         ReminderScheduler.ensureChannel(context)
         if (!ReminderScheduler.notificationsAllowed(context)) {
-            val msg = "A reminder (\"${reminder.title}\") fired but notifications are blocked for BrainDump."
+            val msg = "A reminder fired but notifications are blocked for BrainDump."
             Log.w(TAG, msg)
             ReminderScheduler.recordDeliveryProblem(context, msg)
             return false

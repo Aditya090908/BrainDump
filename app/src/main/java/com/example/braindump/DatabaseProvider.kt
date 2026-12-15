@@ -40,20 +40,17 @@ object DatabaseProvider {
         return INSTANCE ?: synchronized(this) {
             INSTANCE?.let { return@synchronized it }
 
-            val instance =
-                Room.databaseBuilder<BrainDumpDatabase>(
-                    context.applicationContext,
-                    "brain_dump_database"
-                )
-                    .setDriver(AndroidSQLiteDriver())
-                    .addMigrations(
-                        MIGRATION_2_3
-                    )
-                    .build()
+            val instance = openDatabase(context, "brain_dump_database")
 
             INSTANCE = instance
 
             instance
         }
     }
+
+    internal fun openDatabase(context: Context, name: String): BrainDumpDatabase =
+        Room.databaseBuilder<BrainDumpDatabase>(context.applicationContext, name)
+            .setDriver(AndroidSQLiteDriver())
+            .addMigrations(MIGRATION_2_3)
+            .build()
 }

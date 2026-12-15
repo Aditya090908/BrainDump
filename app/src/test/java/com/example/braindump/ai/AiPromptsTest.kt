@@ -14,7 +14,7 @@ class AiPromptsTest {
 
     @Test fun everyThoughtPromptEmbedsTheActualThoughts() {
         listOf(
-            AiPrompts.summariseAll(ctx),
+            AiPrompts.savedSummary(ctx).prompt,
             AiPrompts.extractTasks(ctx),
             AiPrompts.deadlines(ctx, 0L, zone),
             AiPrompts.categorise(ctx),
@@ -23,9 +23,34 @@ class AiPromptsTest {
     }
 
     @Test fun promptsConstrainTheModelToTheProvidedThoughts() {
-        assertTrue(AiPrompts.summariseAll(ctx).contains("Use only these thoughts"))
+        assertTrue(AiPrompts.savedSummary(ctx).prompt.contains("Use only these thoughts"))
         assertTrue(AiPrompts.extractTasks(ctx).contains("No tasks found."))
         assertTrue(AiPrompts.answerFromThoughts("q", ctx).contains("could not find it in the saved thoughts"))
+    }
+
+    @Test fun singleSavedExcerptCannotInventAnUpgradePlan() {
+        val summary = AiPrompts.savedSummary(ThoughtContext.build(listOf(ThoughtItem(1, "AtlasUpgradeFixture"))))
+        assertFalse(summary.needsSelection)
+        assertEquals("• AtlasUpgradeFixture", summary.render("Need an upgrade plan."))
+    }
+
+    @Test fun summaryOnlyDisplaysValidSourceLines() {
+        val summary = AiPrompts.savedSummary(ctx)
+        assertTrue(summary.needsSelection)
+        assertEquals("• Submit report on 20 November", summary.render("99, 2, 2"))
+        assertEquals("• Buy milk", summary.render("Invented 2 tasks"))
+    }
+
+    @Test fun citationsFollowSelectedSentencesEvenWithDuplicates() {
+        val summary = AiPrompts.savedSummary(ThoughtContext.build(listOf(
+            ThoughtItem(42, "Plan. Review draft."),
+            ThoughtItem(41, "Plan. Ship Friday."),
+            ThoughtItem(40, "Unrelated.")
+        )))
+        assertEquals(listOf(41), summary.sourcesFor("3").map { it.id })
+        assertEquals(listOf(42), summary.sourcesFor("1, 2").map { it.id })
+        assertEquals(listOf(42), summary.sourcesFor("invented").map { it.id })
+        assertEquals("• Ship Friday.", summary.render("3"))
     }
 
     @Test fun deadlinesPromptGivesTodaysDate() {

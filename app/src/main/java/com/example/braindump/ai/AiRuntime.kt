@@ -38,6 +38,15 @@ object AiRuntime {
         object Loading : ModelState()
         object Ready : ModelState()
         data class Failed(val message: String, val modelMissing: Boolean) : ModelState()
+
+        fun accepts(text: String): Boolean = when (this) {
+            Ready -> true
+            is Failed -> when (AssistantIntentClassifier.classify(text.trim())) {
+                AssistantIntent.REMIND, AssistantIntent.UPCOMING -> true
+                else -> false
+            }
+            else -> false
+        }
     }
 
     enum class Role { User, Assistant }
@@ -93,6 +102,7 @@ object AiRuntime {
     private var historyStart = 0
     private var lastRun: Request? = null
     private var active: Job? = null
+    private var loading: Job? = null
     private var token = Any()
 
     fun attach(context: Context) {
@@ -103,21 +113,30 @@ object AiRuntime {
     fun retryLoad() = load(true)
 
     private fun load(retry: Boolean) {
-        scope.launch(Dispatchers.IO) {
+        if (loading?.isActive == true) return
+        loading = scope.launch {
             generationLock.withLock {
                 val current = state.value
                 if (current != ModelState.NotLoaded && !(retry && current is ModelState.Failed)) return@withLock
                 _state.value = ModelState.Loading
                 val start = SystemClock.elapsedRealtime()
                 try {
-                    val file = manager.modelFile() ?: error("Storage unavailable")
-                    if (!file.isFile) {
-                        _state.value = ModelState.Failed("Local model required.\n${file.absolutePath}", true)
-                    } else {
-                        manager.initialize(file)
-                        Log.i(TAG, "Initialized ms=${SystemClock.elapsedRealtime() - start}")
-                        _state.value = ModelState.Ready
+                    _state.value = withContext(Dispatchers.IO) {
+                        val file = manager.modelFile() ?: error("Storage unavailable")
+                        when {
+                            !file.isFile -> ModelState.Failed("Local model required.\n${file.absolutePath}", true)
+                            !validModel(file) -> ModelState.Failed(
+                                "The model does not match the supported Gemma file. Check its SHA-256 against the README.", false)
+                            else -> {
+                                currentCoroutineContext().ensureActive()
+                                manager.initialize(file)
+                                Log.i(TAG, "Verified and initialized ms=${SystemClock.elapsedRealtime() - start}")
+                                ModelState.Ready
+                            }
+                        }
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: LinkageError) {
                     Log.e(TAG, "Native engine unavailable", e)
                     _state.value = ModelState.Failed("This device cannot load the local AI engine.", false)
@@ -130,11 +149,12 @@ object AiRuntime {
     }
 
     fun release() {
+        loading?.cancel()
         cancel()
-        scope.launch(Dispatchers.IO) {
+        scope.launch {
             generationLock.withLock {
                 try {
-                    manager.close()
+                    withContext(Dispatchers.IO) { manager.close() }
                     Log.i(TAG, "Released")
                 } catch (e: Exception) {
                     Log.w(TAG, "Cleanup failed", e)
@@ -190,8 +210,8 @@ object AiRuntime {
     }
 
     private fun start(request: Request, retry: Boolean = false): Boolean {
-        if (phase.value != null || state.value != ModelState.Ready || !generationLock.tryLock()) return false
-        if (state.value != ModelState.Ready) {
+        if (phase.value != null || !generationLock.tryLock()) return false
+        if (!state.value.accepts(request.text) || (request.task != null && state.value != ModelState.Ready)) {
             generationLock.unlock()
             return false
         }
@@ -218,6 +238,7 @@ object AiRuntime {
                 failed(e)
             } finally {
                 generationLock.unlock()
+                if (messages.value.lastOrNull()?.isError != true) lastRun = null
                 active = null
                 _phase.value = null
             }
@@ -334,13 +355,17 @@ object AiRuntime {
             if (items.size == 1 && task == QuickTask.SUMMARISE) 2300 else ThoughtContext.PER_THOUGHT_MAX)
         val sources = context.sources()
         val prompt = when (task) {
-            QuickTask.SUMMARISE -> AiPrompts.summariseAll(context)
+            QuickTask.SUMMARISE -> {
+                val summary = AiPrompts.savedSummary(context)
+                val selection = if (summary.needsSelection) generate(summary.prompt, token) else ""
+                return Answer(summary.render(selection), "Summary · saved excerpts", summary.sourcesFor(selection))
+            }
             QuickTask.EXTRACT_TASKS -> AiPrompts.extractTasks(context)
             QuickTask.DEADLINES -> AiPrompts.deadlines(context, System.currentTimeMillis())
             QuickTask.CATEGORISE -> AiPrompts.categorise(context)
             null -> AiPrompts.answerFromThoughts(question, context)
         }
-        return Answer(generate(prompt, token), "Saved thoughts used · ${sources.size}", sources)
+        return Answer(generate(prompt, token), "Draft · check against ${sources.size} supplied notes", sources)
     }
 
     private suspend fun retrieve(db: BrainDumpDatabase, ids: Set<Int>, query: String?): List<ThoughtItem> {

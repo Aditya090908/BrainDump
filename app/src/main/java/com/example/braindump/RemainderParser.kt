@@ -147,14 +147,17 @@ object ReminderParser {
     /** Next occurrence strictly after [now], keeping the time of day of [from]. */
     fun nextRepeat(from: Long, repeat: RepeatKind, now: Long, zone: TimeZone = TimeZone.getDefault()): Long {
         if (repeat == RepeatKind.NONE) return from
-        val c = Calendar.getInstance(zone)
-        c.timeInMillis = from
-        var guard = 0
-        while (c.timeInMillis <= now && guard < 400) {
-            c.add(Calendar.DAY_OF_YEAR, if (repeat == RepeatKind.DAILY) 1 else 7)
-            guard++
-        }
-        return c.timeInMillis
+        if (from > now) return from
+        val zoneId = zone.toZoneId()
+        val start = java.time.Instant.ofEpochMilli(from).atZone(zoneId)
+        val today = java.time.Instant.ofEpochMilli(now).atZone(zoneId).toLocalDate()
+        val interval = if (repeat == RepeatKind.DAILY) 1L else 7L
+        val days = today.toEpochDay() - start.toLocalDate().toEpochDay()
+        val offset = days / interval * interval
+        // Compute from the original wall time, even if an intervening DST gap skipped it.
+        val candidate = start.plusDays(offset).toInstant().toEpochMilli()
+        return if (candidate > now) candidate
+        else start.plusDays(offset + interval).toInstant().toEpochMilli()
     }
 
     fun analyze(
@@ -427,6 +430,11 @@ object ReminderParser {
                 t
             }
         }
+        // Calendar normalizes a time inside a DST gap to a different wall time.
+        val resolved = Calendar.getInstance(zone).apply { timeInMillis = target }
+        if (resolved.get(Calendar.HOUR_OF_DAY) != h || resolved.get(Calendar.MINUTE) != m) {
+            return ReminderParseResult.Rejected(title(), "$label doesn't exist on that date in this time zone. Pick another time.")
+        }
         return ReminderParseResult.Found(ParsedReminder(title(), target, repeat))
     }
 
@@ -444,9 +452,8 @@ object ReminderParser {
 
     private fun buildTitle(src: String, spans: List<IntRange>): String {
         val sb = StringBuilder(src)
-        for (r in spans.sortedByDescending { it.first }) {
-            if (r.first in 0 until sb.length && r.last < sb.length) sb.replace(r.first, r.last + 1, " ")
-        }
+        // A weekday can match both "Monday" and "every Monday". Keep original offsets.
+        for (range in spans) for (i in range) sb[i] = ' '
         var t = sb.toString().replace(Regex("""\s+"""), " ").trim()
         t = leadTrigger.replace(t, "").trim()
         var guard = 0
