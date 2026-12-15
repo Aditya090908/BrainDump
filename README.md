@@ -1,79 +1,293 @@
-# BrainDump
+# 🧠 BrainDump 2.0
 
-**Target release — BrainDump 2.0 / Phase 3.7**
+### Your thoughts. Your memory. Your private AI.
 
-The Android application module targets version name `2.0` and version code `2` under the existing application ID `com.example.braindump`.
+**BrainDump** is an offline-first Android second brain designed to help you capture thoughts, organize ideas, remember important things, and interact with your personal knowledge using on-device AI.
 
-<p align="center"><strong>A private space to capture thoughts, organize ideas, and remember what matters.</strong></p>
+Built with Kotlin, Jetpack Compose, Room Database, and Google's LiteRT-LM runtime, BrainDump combines a personal thought-management system with a locally running **Gemma 3 1B AI assistant**.
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Platform-Android-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android" />
-  <img src="https://img.shields.io/badge/Language-Kotlin-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
-  <img src="https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
-  <img src="https://img.shields.io/badge/Storage-Local--first-64748B?style=flat-square" alt="Local-first storage" />
-</p>
-
-BrainDump is an Android thought-management app built around a simple idea: capture a thought quickly, then organize it when you're ready. Save ideas locally, find them later, mark important thoughts as favorites, and create reminders.
-
-> **Project status:** Work in progress. AI-powered organization and other roadmap items are future plans, not currently shipped functionality.
-
-## Screenshots
+Your saved thoughts stay on your device, and AI inference runs locally without requiring a cloud AI API.
 
 <p align="center">
-  <img src="screenshots/home%20page.jpeg" alt="BrainDump home screen" width="32%" />
-  <img src="screenshots/all-thoughts.jpeg" alt="All saved thoughts" width="32%" />
-  <img src="screenshots/favorites.jpeg" alt="Favorite thoughts" width="32%" />
+  <img src="https://img.shields.io/badge/Version-2.0-8B5CF6?style=for-the-badge" alt="Version 2.0" />
+  <img src="https://img.shields.io/badge/Platform-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android" />
+  <img src="https://img.shields.io/badge/Language-Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin" />
+  <img src="https://img.shields.io/badge/AI-Gemma%203-4285F4?style=for-the-badge" alt="Gemma 3" />
+  <img src="https://img.shields.io/badge/Architecture-Offline--First-64748B?style=for-the-badge" alt="Offline First" />
 </p>
 
-## Current Features
+---
 
-- Quick thought capture
-- Local persistence for saved thoughts
-- Search and filtering
-- Favorites for important thoughts
-- Reminders and notifications
-- Native Android UI using Jetpack Compose
-- Light and dark appearances
+## ✨ What is BrainDump?
 
-## Technology
+You shouldn't have to remember everything. Your second brain should.
 
-| Technology | Role |
+BrainDump gives your thoughts a private home. Quickly save ideas, plans, tasks, and reminders. Find them later, organize them, or ask BrainDump AI to help you understand what you've written.
+
+## 🚀 Features
+
+### 📝 Thought Management
+- Quickly capture and save thoughts.
+- Store thoughts locally using Room Database.
+- Browse your saved thoughts in the Library.
+- Search and filter your collection.
+- Mark important thoughts as favorites.
+- Manage your personal collection.
+
+### 🤖 BrainDump AI — Your Offline Assistant
+
+Powered by **Gemma 3 1B IT INT4**, running directly on your Android device through Google's LiteRT-LM runtime.
+
+BrainDump AI supports:
+
+| Capability | Description |
 |---|---|
-| Kotlin | Main application language |
-| Jetpack Compose | Android UI |
-| Room | Local database |
-| Android SDK | Platform APIs |
-| Kotlin Coroutines | Asynchronous work |
-| AlarmManager | Reminder scheduling |
-| Material 3 | UI components |
+| General chat | Ask questions and have text-based conversations. |
+| Thought summaries | Summarize your saved thoughts. |
+| Task extraction | Find actionable tasks in your notes. |
+| Deadline detection | Identify dates, deadlines, and appointments in your thoughts. |
+| Categorization | Group related thoughts into categories. |
+| Thought retrieval | Ask questions about your saved thoughts using locally retrieved context. |
+| Scoped context | Choose which saved thoughts the assistant can read. |
 
-## Project Direction
+**Personal knowledge with transparent context**
 
-The longer-term goal is to make BrainDump a thoughtful, privacy-conscious personal idea assistant. Planned ideas include AI-assisted summaries and categories, semantic search, natural-language reminder creation, and privacy-aware offline capabilities. These are exploratory roadmap items, not currently available features.
+BrainDump AI retrieves relevant saved thoughts from your local database and includes them in its prompts.
 
-## Getting Started
+It also indicates how many thoughts were actually used, rather than pretending it has access to your entire library.
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/Aditya090908/BrainDump.git
-   ```
-2. Open the cloned `BrainDump` folder in Android Studio.
-3. Allow Gradle to sync and download dependencies.
-4. Select an Android emulator or connect a device with USB debugging enabled.
-5. Run the app configuration.
+### 🔔 Smart Reminders
+- Create reminders for important things.
+- Schedule notifications using Android AlarmManager.
+- Support exact alarm scheduling where permitted.
+- Reminder notification channels.
+- Reminder reconciliation after device boot.
+- Permission and delivery-status handling.
 
-## Roadmap
+### 🎨 Interface & Experience
+- Modern Jetpack Compose interface.
+- Material 3 components.
+- Light and dark theme support.
+- Frosted-glass surfaces and overlays.
+- Smooth screen transitions and animations.
+- Haptic feedback.
+- Reduced-motion support.
 
+### 🔒 Privacy & Offline-First Design
+- Saved thoughts are stored locally.
+- Gemma inference runs on-device.
+- No cloud AI API is required for local inference.
+- No internet connection is required for inference once the model is installed.
+- The assistant only receives thoughts that the application explicitly retrieves and adds to its prompt.
+
+---
+
+## 🧠 How the Offline AI Works
+
+BrainDump uses a local inference pipeline:
+
+```text
+             BrainDump App
+                   |
+                   v
+            User's Question
+                   |
+                   v
+           Thought Retrieval
+                   |
+                   v
+             Room Database
+                   |
+                   v
+            Bounded Context
+                   |
+                   v
+            LiteRT-LM Runtime
+                   |
+                   v
+             Gemma 3 1B IT
+                   |
+                   v
+           BrainDump AI Answer
+```
+
+The model runs locally using the CPU backend configured in the application.
+
+There is no cloud inference step in this pipeline.
+
+### Model Information
+
+| Specification | Details |
+|---|---|
+| Model | Gemma 3 1B IT |
+| Quantization | INT4 |
+| Runtime | LiteRT-LM |
+| Runtime version | 0.16.1 |
+| Backend | CPU |
+| Model format | `.litertlm` |
+| Model filename | `gemma3-1b-it-int4.litertlm` |
+| Approximate model size | 557 MiB |
+
+**Model limitations:** Gemma 3 1B IT is a compact text-generation model. It is not equivalent to a large cloud-based model and does not natively provide image understanding, audio transcription, or live internet search.
+
+The model does not automatically access your database. The application retrieves and supplies relevant thoughts as context.
+
+---
+
+## 🛠️ Technology Stack
+
+| Technology | Purpose |
+|---|---|
+| Kotlin | Primary application language |
+| Jetpack Compose | Declarative Android UI |
+| Material 3 | UI components and design system |
+| Room 3 | Local database |
+| Kotlin Coroutines | Asynchronous operations |
+| Android AlarmManager | Reminder scheduling |
+| LiteRT-LM | On-device AI inference |
+| Gemma 3 1B IT | Local language model |
+| KSP | Room code generation |
+| JUnit | Unit testing |
+
+---
+
+## 📱 Android Requirements
+
+| Setting | Value |
+|---|---|
+| Application ID | `com.example.braindump` |
+| Version name | `2.0` |
+| Version code | `2` |
+| Minimum Android SDK | 26 (Android 8.0) |
+| Compile SDK | 37 |
+| Target SDK | 37 |
+| Language | Kotlin |
+
+Device compatibility and AI performance depend on available memory, hardware, and Android configuration.
+
+---
+
+## ⚙️ Installation
+
+### Option 1 — Download the APK
+
+**[Download BrainDump 2.0](https://github.com/Aditya090908/BrainDump/releases/tag/v2.0.0)**
+
+1. Download the APK from GitHub Releases.
+2. Install it on your Android device.
+3. Open BrainDump.
+4. Make sure the Gemma model is installed before using the local AI assistant.
+
+### Option 2 — Build from Source
+
+Clone the repository:
+
+```bash
+git clone https://github.com/Aditya090908/BrainDump.git
+```
+
+Open the project in Android Studio and allow Gradle to synchronize.
+
+Build the debug APK:
+
+```bash
+./gradlew assembleDebug
+```
+
+Run unit tests:
+
+```bash
+./gradlew testDebugUnitTest
+```
+
+Generated APK location:
+
+```text
+app/build/outputs/apk/debug/app-debug.apk
+```
+
+### Installing the Gemma Model
+
+BrainDump expects the model in its app-specific external files directory:
+
+```text
+Android/data/com.example.braindump/files/models/
+```
+
+Expected filename:
+
+```text
+gemma3-1b-it-int4.litertlm
+```
+
+The model must be present before the local assistant can initialize successfully.
+
+Model provisioning is separate from the application APK. Once installed, inference does not require an internet connection.
+
+---
+
+## 🗺️ Development Roadmap
+
+### Completed
 - [x] Android application foundation
 - [x] Thought capture and local persistence
-- [x] Search and favorites
-- [x] Reminder and notification flow
-- [x] Light and dark appearance
-- [ ] Verify and document all feature behavior
-- [ ] Add a reproducible release build
-- [ ] Publish an installable APK or GitHub release
-- [ ] Explore privacy-first AI features
+- [x] Library and favorites
+- [x] Search and filtering
+- [x] Reminder scheduling and notifications
+- [x] Light and dark themes
+- [x] Glass UI components and animations
+- [x] On-device Gemma integration
+- [x] Local AI conversation interface
+- [x] Thought summaries and task extraction
+- [x] Deadline detection and categorization
+- [x] Context-aware retrieval from saved thoughts
+- [x] Model lifecycle and resource management
+- [x] BrainDump 2.0 version update
 
-## Author
+### Future Improvements
+- [ ] Persistent AI conversation history
+- [ ] More advanced personal knowledge retrieval
+- [ ] Improved task and reminder workflows
+- [ ] Further device compatibility and performance testing
+- [ ] Production release build and distribution
 
-**Aditya Kumar** · [@Aditya090908](https://github.com/Aditya090908)
+---
+
+## ⚠️ Current Limitations
+
+BrainDump is an actively developed project.
+
+- The local AI model may make mistakes on complex questions.
+- AI answers can be incomplete or inaccurate; important dates and tasks should be checked.
+- Thought retrieval currently uses bounded, keyword-based matching rather than a full semantic vector database.
+- Only thoughts supplied in a prompt are available to the assistant.
+- The current chat transcript is maintained in memory and is not a persistent chat-history database.
+- Model initialization and inference require sufficient available device memory.
+- Reminder delivery depends on Android permissions and device power-management behavior.
+
+---
+
+## 🔐 Privacy Philosophy
+
+Your thoughts are personal.
+
+BrainDump is designed to keep your notes and AI processing on your device rather than sending your private thoughts to an external AI service.
+
+**A useful personal AI assistant without making your personal data the product.**
+
+---
+
+## 👨‍💻 Author
+
+**Aditya Kumar**
+
+- GitHub: [@Aditya090908](https://github.com/Aditya090908)
+- Repository: [BrainDump](https://github.com/Aditya090908/BrainDump)
+
+Built with Kotlin, Jetpack Compose, and a passion for private, offline-first AI.
+
+---
+
+<p align="center">
+  <strong>BrainDump 2.0 — Think freely. Remember everything.</strong>
+</p>
