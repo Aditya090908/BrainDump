@@ -41,6 +41,18 @@ class AiPromptsTest {
         assertEquals("• Buy milk", summary.render("Invented 2 tasks"))
     }
 
+    @Test fun citationsFollowSelectedSentencesEvenWithDuplicates() {
+        val summary = AiPrompts.savedSummary(ThoughtContext.build(listOf(
+            ThoughtItem(42, "Plan. Review draft."),
+            ThoughtItem(41, "Plan. Ship Friday."),
+            ThoughtItem(40, "Unrelated.")
+        )))
+        assertEquals(listOf(41), summary.sourcesFor("3").map { it.id })
+        assertEquals(listOf(42), summary.sourcesFor("1, 2").map { it.id })
+        assertEquals(listOf(42), summary.sourcesFor("invented").map { it.id })
+        assertEquals("• Ship Friday.", summary.render("3"))
+    }
+
     @Test fun deadlinesPromptGivesTodaysDate() {
         val now = Calendar.getInstance(zone).apply { clear(); set(2026, 10, 18, 14, 0, 0) }.timeInMillis
         assertTrue(AiPrompts.deadlines(ctx, now, zone).contains("Today is Wednesday, 18 November 2026."))

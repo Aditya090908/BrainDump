@@ -9,6 +9,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import java.io.File
+import java.security.MessageDigest
 
 /** Owned exclusively by AiRuntime's worker and lifecycle mutex, except for cancel(). */
 internal class LocalAIManager(private val context: Context) {
@@ -21,8 +22,6 @@ internal class LocalAIManager(private val context: Context) {
 
     fun initialize(file: File) {
         check(engine == null)
-        // Reject partial copies and wrong formats before passing a memory-mapped file to JNI.
-        check(validModel(file))
         val candidate = Engine(EngineConfig(
             modelPath = file.absolutePath,
             backend = Backend.CPU(),
@@ -65,10 +64,23 @@ internal class LocalAIManager(private val context: Context) {
     }
 }
 
-internal fun validModel(file: File): Boolean {
-    // Size of the supported Gemma 3 1B IT INT4 file. Avoid mapping truncated weights.
-    if (!file.isFile || file.length() < 584_417_280L) return false
-    val header = ByteArray(8)
-    return file.inputStream().use { it.read(header) == header.size } &&
-        header.contentEquals("LITERTLM".toByteArray())
+private const val MODEL_SHA256 = "1325ae366d31950f137c9c357b9fa89448b176d76998180c08ceaca78bba98be"
+
+/** Verify the supported file on the IO dispatcher before LiteRT memory-maps it. */
+internal suspend fun validModel(file: File): Boolean =
+    file.isFile && file.length() == 584_417_280L && matchesDigest(file, MODEL_SHA256)
+
+internal suspend fun matchesDigest(file: File, expected: String): Boolean {
+    val digest = MessageDigest.getInstance("SHA-256")
+    val buffer = ByteArray(128 * 1024)
+    val context = currentCoroutineContext()
+    file.inputStream().use { input ->
+        while (true) {
+            context.ensureActive()
+            val count = input.read(buffer)
+            if (count < 0) break
+            digest.update(buffer, 0, count)
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) } == expected
 }

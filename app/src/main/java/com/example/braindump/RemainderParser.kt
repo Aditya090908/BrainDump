@@ -430,6 +430,11 @@ object ReminderParser {
                 t
             }
         }
+        // Calendar normalizes a time inside a DST gap to a different wall time.
+        val resolved = Calendar.getInstance(zone).apply { timeInMillis = target }
+        if (resolved.get(Calendar.HOUR_OF_DAY) != h || resolved.get(Calendar.MINUTE) != m) {
+            return ReminderParseResult.Rejected(title(), "$label doesn't exist on that date in this time zone. Pick another time.")
+        }
         return ReminderParseResult.Found(ParsedReminder(title(), target, repeat))
     }
 
@@ -447,9 +452,8 @@ object ReminderParser {
 
     private fun buildTitle(src: String, spans: List<IntRange>): String {
         val sb = StringBuilder(src)
-        for (r in spans.sortedByDescending { it.first }) {
-            if (r.first in 0 until sb.length && r.last < sb.length) sb.replace(r.first, r.last + 1, " ")
-        }
+        // A weekday can match both "Monday" and "every Monday". Keep original offsets.
+        for (range in spans) for (i in range) sb[i] = ' '
         var t = sb.toString().replace(Regex("""\s+"""), " ").trim()
         t = leadTrigger.replace(t, "").trim()
         var guard = 0

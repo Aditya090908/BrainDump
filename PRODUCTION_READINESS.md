@@ -18,9 +18,16 @@ The published APK matched GitHub's SHA-256 digest, `b7f9fe3c718195b2d94741894b79
 | Privacy | Blocked-notification diagnostics omit the title. Android backup and transfer rules exclude app data including the external model. Existing files are untouched. This removes automatic recovery options. There is no in-app export or restore function. |
 | Storage | Package `com.example.braindump`, file `brain_dump_database`, schema 3 and Room hash `bb1959fe41e40f787f2d6bbcd502c045` are unchanged. An Android test migrates a synthetic v2 database, checks the original row, inserts a reminder, reopens the database and checks completion. |
 | Tooling | Lifecycle 2.11.1 restored two skipped lint checks. Espresso 3.7.0 and AndroidX JUnit 1.3.0 resolved an input API error on Android 37. |
-| Local checks | Debug and release assembly, test APK assembly and 89 debug JVM tests passed. Three Android tests passed on a dedicated API 37 x86_64 emulator before the final assistant layout and summary changes. No release unit test task is registered. |
+| Local checks | Debug and release assembly, test APK assembly and 94 debug JVM tests passed. Six Android tests passed on a dedicated API 37 x86_64 emulator with both fixture flags enabled. No release unit test task is registered. |
 | Lint | Both variants passed with 0 errors, 38 warnings and 4 hints each. Remaining findings include SDK-guarded haptic constants, font lookup, unused resources, dependency versions and Kotlin style. No baseline suppressions added. |
-| Candidate | Signed release APK SHA-256 `e16db3ffacc2cdfb9e7ba20f60da8e5903bd4fc04fd3ed4c2cdea00e11881a43`. Verified the release certificate, 16 KiB ZIP alignment, package, version, absent debug flag and absent internet permission. |
+| Candidate | Signed release APK SHA-256 `ce37674d88d7b2529c7fddec9806f79f7d3249318133d2ccf988e68202112883`. Verified the release certificate, 16 KiB ZIP alignment, package, version, absent debug flag and absent internet permission. |
+
+## Final review findings
+
+- Three regression tests failed before the fixes. Overlapping weekly phrases could truncate the reminder title, a nonexistent local time during a DST gap silently shifted, and a missed recurring reminder could be stored twice while exact alarms were denied. The parser now preserves character offsets and rejects nonexistent times. Duplicate checks include overdue repeating reminders.
+- With notifications and exact alarms denied on the test emulator, one request was stored and the duplicate was rejected. Granting access scheduled one alarm. After a real emulator reboot, the boot receiver rearmed it once and Android posted the notification. The grant, reboot and delivery checks were manual.
+- A confirmed save now survives an activity recreation or tab change. The rotation test checked that the saved note occurred once. Room, preference timestamps and alarm registration remain separate operations. Process death can still interrupt them.
+- The model loader checks the complete SHA-256 before native initialization and cancels pending verification during release. A different model variant with the same filename will fail verification. Tests cover invalid input and missing-model fallback. No existing model was changed.
 
 ## Signed upgrade and assistant
 
@@ -30,30 +37,40 @@ On a 720 × 1600 display, the missing-model instructions crowded the composer of
 
 An isolated copy of the 584,417,280-byte model matched the source SHA-256 `1325ae366d31950f137c9c357b9fa89448b176d76998180c08ceaca78bba98be`. The layout build initialized LiteRT-LM in 2,668 ms and generated in 4,342 ms on one run. Gemma invented an upgrade plan from the single test word. The final summary code renders only numbered excerpts of the supplied context and bypasses generation for a single excerpt. Tests cover the exact input and malformed model selections. Extractive summaries can omit important content. Other generative tasks still require fact checking.
 
-The final signed APK was installed in place on the same emulator. The one-note result was “• (15 Dec 2026) AtlasUpgradeFixture” with no invented plan. With a second synthetic note, the model selected “Review the Atlas notes on Friday.” and the app displayed that excerpt with its date and both sources. Initialization took 2,413 ms and multi-note selection took 2,870 ms on that run. These timings do not predict physical device performance.
+An earlier signed update returned “• (15 Dec 2026) AtlasUpgradeFixture” with no invented plan. With two notes it displayed one excerpt and both sources. After the attribution fix, the signed candidate installed in place, verified the existing model and displayed “Review the Atlas notes on Friday.” with only that source. Verification and initialization took 23.7 seconds and selection took 13.3 seconds on a slow emulator run. Measure startup on physical hardware before judging performance.
+
+On the signed candidate, stopping a request and running another summary succeeded. At 720 × 1600, the composer and Send remained visible with the keyboard open. Closing the keyboard restored scope and shortcut controls. Android reported total PSS of 1,193,121 KB after generation and 79,953 KB after engine release. This single emulator observation cannot establish leak-free operation. Android System UI was briefly unresponsive during emulator startup.
 
 ## Repeat the checks
 
-Use JDK 25, Android SDK 37 and Build Tools 37.0.0. The workflow compiles the instrumentation APK. It does not execute device tests or receive signing credentials. Its hosted run remains unverified.
+Use JDK 25, Android platform 37.0 and Build Tools 36.0.0 and 37.0.0. The workflow compiles the instrumentation APK. It does not execute device tests or receive signing credentials. [Run 49573012877](https://github.com/Aditya090908/BrainDump/actions/runs/49573012877) passed for the pre-review commit `e2ea159`. Check the run on the current PR head before merging.
 
 ```powershell
 .\gradlew.bat :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
 ```
 
-Run instrumentation only on a dedicated test emulator. Set `$serial` to that emulator's ADB serial after verifying its AVD name and that it has no personal installation.
+Run instrumentation only on a fresh, dedicated API 37 test emulator without a model or personal data. Verify the AVD name and set `$serial` to its ADB serial. These opt-in fixtures write synthetic data and expect notifications to be denied. Use a separate device for release testing.
 
 ```powershell
 adb -s $serial install app/build/outputs/apk/debug/app-debug.apk
 adb -s $serial install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb -s $serial shell am instrument -w com.example.braindump.test/androidx.test.runner.AndroidJUnitRunner
+adb -s $serial shell appops set com.example.braindump SCHEDULE_EXACT_ALARM deny
+adb -s $serial shell am instrument -w -e syntheticFixture true -e deniedAlarmFixture true com.example.braindump.test/androidx.test.runner.AndroidJUnitRunner
+adb -s $serial shell pm grant com.example.braindump android.permission.POST_NOTIFICATIONS
+adb -s $serial shell appops set com.example.braindump SCHEDULE_EXACT_ALARM allow
 ```
 
 For a fresh unsigned release output, set `JAVA_HOME` and `ANDROID_HOME` and run `.\tools\Sign-Release.ps1` in PowerShell 7 on the signing account. The script refuses to replace an existing APK. It verifies the expected signer before naming the output. Keep the key and a recoverable password backup outside Git. The DPAPI file depends on the original Windows profile. Independent key recovery has not been tested.
 
+The synthetic alarm is due two minutes after creation. For manual recovery verification, check for one scheduled alarm, reboot the test emulator promptly, unlock it, and check for one delivery. Restore the emulator's original permission settings afterward.
+
 ## Remaining release gates
+
+- On a dedicated arm64 test device, record the Android version, device model, APK digest, signer and initial note and reminder counts. Start with published 2.1.0 and synthetic fixtures. Install the signed candidate in place with `adb -s $serial install -r <signed-apk-path>`. Stop on a signature mismatch. Never uninstall, clear storage or replace an existing model. Verify 2.1.1 (4), the same notes, timestamps, reminders and model digest. Record each result and block release on any data loss, duplicate delivery or crash.
 
 - Test the signed APK on a physical arm64 device with the existing model. Exercise initialization, a grounded answer with source checks, cancellation, retry, repeated loading and background memory pressure. Compare retained memory against 2.1.0. Earlier debug measurements raised a memory concern and cannot establish release performance.
 - Check denied and granted notification and exact-alarm permissions, reboot, time-zone changes, repeated delivery, Doze and manufacturer battery controls. Test API 26 and a recent Android release. An accepted alarm does not prove notification delivery.
+- Existing alarms keep an absolute instant across zone changes. A daily or weekly recurrence crossing a spring-forward gap can retain the shifted hour on later dates. Test both DST transitions and agree on wall-clock behavior before release.
 - Check large libraries, screen reader navigation and large fonts. Confirm the local-only backup policy before distribution. Keep a separate copy of important content.
-- Gemma can omit details or change dates. Retrieval is keyword-based, context is bounded and the transcript is process-local. Preflight checks file size and header only. The published JNI libraries cover arm64 and x86_64. Do not promise native inference on 32-bit devices.
+- Gemma can omit details or change dates. Retrieval is keyword-based, context is bounded and the transcript is process-local. Preflight checks the full model digest against the tested file. The published JNI libraries cover arm64 and x86_64. Do not promise native inference on 32-bit devices.
 - The release build retains the project's existing optimization setting. R8, Play distribution, physical device compatibility and production crash rates remain unverified.

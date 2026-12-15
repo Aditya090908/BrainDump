@@ -70,8 +70,9 @@ object AiPrompts {
     fun savedSummary(ctx: ContextBundle): ExtractiveSummary {
         val excerpts = ctx.sources().flatMap { source ->
             source.text.split(Regex("""(?<=[.!?])\s+"""), limit = 12)
-        }.filter { it.isNotBlank() }.distinct()
-        return ExtractiveSummary(excerpts, saved = true)
+                .filter { it.isNotBlank() }.map { it to source }
+        }.distinctBy { it.first }
+        return ExtractiveSummary(excerpts.map { it.first }, excerpts.map { it.second })
     }
 
     fun summariseOne(thought: String): String = """
@@ -122,8 +123,12 @@ Question: ${question(question)}
 Answer:""".trimStart()
 
     /** Copy only whole source sentences. A small model can change people or dates in paraphrases. */
-    class ExtractiveSummary(private val sentences: List<String>, private val saved: Boolean = false) {
-        init { require(sentences.isNotEmpty()) }
+    class ExtractiveSummary(
+        private val sentences: List<String>,
+        private val sources: List<ThoughtItem> = emptyList()
+    ) {
+        private val saved = sources.isNotEmpty()
+        init { require(sentences.isNotEmpty() && (!saved || sentences.size == sources.size)) }
 
         private val max = if (saved) minOf(5, (sentences.size + 1) / 2) else if (sentences.size <= 2) 1 else 2
         val needsSelection get() = sentences.size > 1
@@ -135,17 +140,21 @@ ${sentences.mapIndexed { i, line -> "${i + 1}. $line" }.joinToString("\n")}
 
 Line numbers:""".trimStart()
 
-        fun render(selection: String): String {
+        private fun selectedLines(selection: String): List<Int> {
             val numbers = selection.trim().takeIf { it.matches(Regex("""\d+(?:[\s,]+\d+)*""")) }.orEmpty()
             val chosen = Regex("""\b\d+\b""").findAll(numbers)
                 .mapNotNull { it.value.toIntOrNull() }
                 .filter { it in 1..sentences.size }.distinct().take(max).sorted().toList()
-            if (saved) {
-                val lines = chosen.ifEmpty { (1..max).toList() }
-                return lines.joinToString("\n") { "• ${sentences[it - 1]}" }
-            }
-            // If the model ignored the numeric format, show the closing sentence as an excerpt.
-            return chosen.ifEmpty { listOf(sentences.size) }.joinToString(" ") { sentences[it - 1] }
+            return chosen.ifEmpty { if (saved) (1..max).toList() else listOf(sentences.size) }
+        }
+
+        fun sourcesFor(selection: String): List<ThoughtItem> =
+            selectedLines(selection).mapNotNull { sources.getOrNull(it - 1) }.distinctBy { it.id }
+
+        fun render(selection: String): String {
+            val lines = selectedLines(selection)
+            return if (saved) lines.joinToString("\n") { "• ${sentences[it - 1]}" }
+            else lines.joinToString(" ") { sentences[it - 1] }
         }
     }
 

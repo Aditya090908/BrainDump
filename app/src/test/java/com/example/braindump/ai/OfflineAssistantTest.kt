@@ -4,6 +4,7 @@ import com.example.braindump.Reminder
 import com.example.braindump.ReminderParser
 import com.example.braindump.matchesRequest
 import java.io.File
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -110,6 +111,12 @@ class OfflineAssistantTest {
         assertFalse(old.matchesRequest(fresh, 126000))
     }
 
+    @Test fun overdueRecurringRowStillBlocksADuplicateUntilRearmed() {
+        val original = Reminder(1, 0, "Call", "Remind me daily at 7 PM to call", 125000)
+        assertTrue(original.matchesRequest(original.copy(id = 0, reminderTime = 86525000), 126000))
+        assertFalse(original.copy(completed = true).matchesRequest(original, 126000))
+    }
+
     @Test fun onlyDeterministicReminderCommandsWorkWithoutGemma() {
         val missing = AiRuntime.ModelState.Failed("Missing", true)
         assertTrue(missing.accepts("Remind me tomorrow at 7 PM to study"))
@@ -120,7 +127,20 @@ class OfflineAssistantTest {
         assertTrue(AiRuntime.ModelState.Ready.accepts("Write a poem"))
     }
 
-    @Test fun preflightRejectsMissingAndIncompleteModel() {
+    @Test fun digestDetectsSameSizeCorruption() = runBlocking {
+        val fixture = File.createTempFile("digest", ".bin")
+        try {
+            val expected = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+            fixture.writeText("abc")
+            assertTrue(matchesDigest(fixture, expected))
+            fixture.writeText("abd")
+            assertFalse(matchesDigest(fixture, expected))
+        } finally {
+            fixture.delete()
+        }
+    }
+
+    @Test fun preflightRejectsMissingAndIncompleteModel() = runBlocking {
         val f = File.createTempFile("model", ".litertlm")
         try {
             assertFalse(validModel(f))

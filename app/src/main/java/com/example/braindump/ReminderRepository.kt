@@ -211,7 +211,8 @@ internal fun Reminder.nextOccurrence(now: Long): Reminder? {
 internal fun Reminder.matchesRequest(draft: Reminder, now: Long): Boolean {
     fun normalized(text: String) = text.trim().trimEnd('.', '!', '?')
         .replace(Regex("""\s+"""), " ").lowercase()
-    return !completed && reminderTime > now && normalized(title) == normalized(draft.title) &&
+    return !completed && normalized(title) == normalized(draft.title) &&
+        (reminderTime > now || ReminderParser.detectRepeat(originalText) != RepeatKind.NONE) &&
         (reminderTime / 60_000 == draft.reminderTime / 60_000 ||
             (originalText.isNotBlank() && normalized(originalText) == normalized(draft.originalText)))
 }

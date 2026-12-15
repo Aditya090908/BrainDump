@@ -24,6 +24,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -73,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.braindump.BrainDumpDatabase
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.example.braindump.ai.ThoughtItem
 import com.example.braindump.ui.components.BdDialog
@@ -139,6 +142,8 @@ fun AssistantScreen(
     var input by rememberSaveable { mutableStateOf("") }
     var showScope by remember { mutableStateOf(false) }
     var inputFocused by remember { mutableStateOf(false) }
+    // The field can stay focused after Back dismisses the keyboard.
+    val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val listState = rememberLazyListState()
     val ready = state is AiRuntime.ModelState.Ready
     val canSend = remember(input, state) {
@@ -205,16 +210,16 @@ fun AssistantScreen(
 
             // Keep fixed controls out of the keyboard's way on compact displays.
             val unavailable = state is AiRuntime.ModelState.Failed
-            if (!inputFocused && !unavailable) {
+            if (!keyboardOpen && !unavailable) {
                 ModelStatus(state, busy, onRetry = { AiRuntime.retryLoad() })
-            } else if (!inputFocused && messages.isNotEmpty()) {
+            } else if (!keyboardOpen && messages.isNotEmpty()) {
                 BdTextButton(onClick = { AiRuntime.retryLoad() }, enabled = !busy) {
                     Text("Reminders only · Retry model")
                 }
             }
 
             // Which thoughts the assistant may read
-            if (!inputFocused && !unavailable) GlassSurface(
+            if (!keyboardOpen && !unavailable) GlassSurface(
                 Modifier.fillMaxWidth().padding(top = 10.dp).animateContentSize(motionSpec(BdMotion.settleSpring())),
                 shape = RoundedCornerShape(16.dp),
                 elevation = 0.dp,
@@ -289,7 +294,7 @@ fun AssistantScreen(
             }
 
             // Quick actions while chatting
-            AnimatedVisibility(visible = ready && !inputFocused && messages.isNotEmpty(), enter = bdEnterExpand(), exit = bdExitShrink()) {
+            AnimatedVisibility(visible = ready && !keyboardOpen && messages.isNotEmpty(), enter = bdEnterExpand(), exit = bdExitShrink()) {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)

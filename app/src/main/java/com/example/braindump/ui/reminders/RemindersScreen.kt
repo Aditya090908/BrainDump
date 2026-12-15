@@ -135,7 +135,8 @@ fun RemindersScreen(
     val requestThenTest = rememberNotificationPermissionRequester { allowed ->
         notificationsOk = allowed
         askedNotifications = true
-        runTest()
+        if (allowed) runTest()
+        else feedback = "Test skipped. Enable notifications and try again." to true
     }
 
     val now = rememberReminderTime(reminders)
@@ -207,7 +208,7 @@ fun RemindersScreen(
                         style = t.bodySmall,
                         color = c.textTertiary
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         BdTextButton(onClick = { ReminderScheduler.openBatterySettings(context) }) { Text("Battery settings") }
                         EmberButton(
                             text = "Test in 60 s",

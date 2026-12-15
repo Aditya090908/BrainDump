@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import com.example.braindump.Dump
 import com.example.braindump.ui.components.SectionLabel
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,7 +33,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
@@ -49,7 +47,6 @@ import com.example.braindump.BrainDumpDatabase
 import com.example.braindump.ui.reminders.rememberReminderTime
 import com.example.braindump.ParsedReminder
 import com.example.braindump.Reminder
-import com.example.braindump.ReminderOutcome
 import com.example.braindump.ReminderParseResult
 import com.example.braindump.ReminderParser
 import com.example.braindump.ReminderProblem
@@ -61,7 +58,6 @@ import com.example.braindump.formatTimestamp
 import com.example.braindump.getTimestamp
 import com.example.braindump.loadFavoriteIds
 import com.example.braindump.saveFavoriteIds
-import com.example.braindump.saveTimestamp
 import com.example.braindump.ui.common.AppSignals
 import com.example.braindump.ui.components.AiPromptChip
 import com.example.braindump.ui.components.BdIcons
@@ -83,10 +79,9 @@ import com.example.braindump.ui.reminders.ReminderEditDialog
 import com.example.braindump.ui.reminders.rememberNotificationPermissionRequester
 import com.example.braindump.ui.theme.BrainDumpTheme
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /** What happened on the last save. A reminder is only "scheduled" if AlarmManager accepted it. */
-private sealed class SaveResult {
+internal sealed class SaveResult {
     object ThoughtOnly : SaveResult()
     data class Scheduled(val reminder: Reminder) : SaveResult()
     data class NotScheduled(val reminder: Reminder?, val problem: ReminderProblem, val message: String, val thoughtSaved: Boolean = true) : SaveResult()
@@ -99,7 +94,8 @@ private sealed class SaveResult {
  * presentation only: saving and scheduling never wait for it.
  */
 @Composable
-fun DumpScreen(
+internal fun DumpScreen(
+    capture: CaptureViewModel,
     database: BrainDumpDatabase,
     onOpenSettings: () -> Unit,
     onOpenAssistant: (AiRuntime.QuickTask?) -> Unit,
@@ -110,7 +106,6 @@ fun DumpScreen(
     val t = BrainDumpTheme.type
     val context = LocalContext.current
     val preferences = remember { context.getSharedPreferences("brain_dump_settings", Context.MODE_PRIVATE) }
-    val scope = rememberCoroutineScope()
     val haptics = rememberBdHaptics()
     val focusManager = LocalFocusManager.current
     val resumeTick by AppSignals.resumed.collectAsState()
@@ -118,7 +113,7 @@ fun DumpScreen(
     var text by rememberSaveable { mutableStateOf("") }
     var result by remember { mutableStateOf<SaveResult?>(null) }
     val recent by remember(database) { database.dumpDao().observeRecent() }.collectAsState(emptyList())
-    var saving by remember { mutableStateOf(false) }
+    val saving = capture.saving || capture.completion != null
     var favoriteIds by remember { mutableStateOf(loadFavoriteIds(preferences)) }
     val reminders by remember(database) { database.reminderDao().observeReminders() }.collectAsState(emptyList())
     val now = rememberReminderTime(reminders)
@@ -167,38 +162,19 @@ fun DumpScreen(
         }
     }
 
-    fun performSave() {
-        val trimmed = text.trim()
-        if (trimmed.isEmpty() || saving) return
-        saving = true
-        val attached = detected
-        scope.launch {
-            try {
-                val dumpId = database.dumpDao().insertDump(Dump(text = trimmed))
-                saveTimestamp(preferences, dumpId, System.currentTimeMillis())
-                newId = dumpId.toInt()
-                savedTick++
-                haptics.perform(BdHaptic.Confirm) // the thought is safely stored
-                result = if (attached == null) {
-                    SaveResult.ThoughtOnly
-                } else {
-                    when (val outcome = ReminderRepository.createAndSchedule(
-                        context, database, dumpId.toInt(), attached.title, trimmed, attached.reminderTime
-                    )) {
-                        is ReminderOutcome.Scheduled -> SaveResult.Scheduled(outcome.reminder)
-                        is ReminderOutcome.NotScheduled -> SaveResult.NotScheduled(outcome.reminder, outcome.problem, outcome.message)
-                    }
-                }
-                focusManager.clearFocus(force = true)
-                text = ""
-            } catch (e: Exception) {
-                android.util.Log.e("DumpScreen", "Saving failed", e)
-                result = SaveResult.NotScheduled(null, ReminderProblem.DATABASE_ERROR, "Couldn't save your thought: ${e.message ?: e.javaClass.simpleName}", thoughtSaved = false)
-            } finally {
-                saving = false
-            }
+    LaunchedEffect(capture.completion) {
+        val completed = capture.consume() ?: return@LaunchedEffect
+        result = completed.result
+        if (completed.id != null) {
+            newId = completed.id
+            savedTick++
+            text = ""
+            focusManager.clearFocus(force = true)
+            haptics.perform(BdHaptic.Confirm)
         }
     }
+
+    fun performSave() = capture.save(context.applicationContext, database, text.trim(), detected)
 
     // Ask for notification permission only now, when a reminder actually needs it.
     val requestNotifications = rememberNotificationPermissionRequester { performSave() }

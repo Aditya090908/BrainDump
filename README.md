@@ -224,7 +224,11 @@ Expected filename:
 gemma3-1b-it-int4.litertlm
 ```
 
-The model must be present before the local assistant can initialize successfully.
+BrainDump verifies the full model before loading it. The supported file is 584,417,280 bytes with SHA-256
+`1325ae366d31950f137c9c357b9fa89448b176d76998180c08ceaca78bba98be`.
+Other builds with the same filename will fail verification. On Windows, compare the digest with
+`Get-FileHash .\gemma3-1b-it-int4.litertlm -Algorithm SHA256`. Keep the original file intact.
+If verification fails, saved thoughts and reminder commands remain available.
 
 Model provisioning is separate from the application APK. Once installed, inference does not require an internet connection.
 

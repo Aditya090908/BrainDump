@@ -35,6 +35,8 @@ import com.example.braindump.ui.components.BdIcons
 import com.example.braindump.ui.components.BdNavBar
 import com.example.braindump.ui.components.BdNavItem
 import com.example.braindump.ui.dump.DumpScreen
+import com.example.braindump.ui.dump.CaptureViewModel
+import androidx.activity.viewModels
 import com.example.braindump.ui.library.LibraryScreen
 import com.example.braindump.ui.settings.SettingsScreen
 import com.example.braindump.ui.assistant.AssistantScreen
@@ -78,6 +80,7 @@ import java.util.Locale
 
 
 class MainActivity : ComponentActivity() {
+    private val capture by viewModels<CaptureViewModel>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -92,6 +95,7 @@ class MainActivity : ComponentActivity() {
         setContent {
 
             BrainDumpApp(
+                capture = capture,
                 database =
                     DatabaseProvider.getDatabase(
                         this@MainActivity
@@ -145,7 +149,8 @@ enum class AppRoute(val isTab: Boolean, val order: Int) {
 }
 
 @Composable
-fun BrainDumpApp(
+internal fun BrainDumpApp(
+    capture: CaptureViewModel,
     database: BrainDumpDatabase
 ) {
 
@@ -304,6 +309,7 @@ fun BrainDumpApp(
                                 val content = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)
                                 when (target) {
                                     AppRoute.Dump -> DumpScreen(
+                                        capture = capture,
                                         modifier = content,
                                         database = database,
                                         onOpenSettings = { go(AppRoute.Settings) },
