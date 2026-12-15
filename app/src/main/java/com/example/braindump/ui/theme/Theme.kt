@@ -1,57 +1,99 @@
 package com.example.braindump.ui.theme
 
 import android.app.Activity
-import android.os.Build
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import com.example.braindump.ui.motion.LocalBdReduceMotion
+import com.example.braindump.ui.motion.rememberReduceMotion
 
-private val DarkColorScheme = darkColorScheme(
-    primary = Purple80,
-    secondary = PurpleGrey80,
-    tertiary = Pink80
-)
+private fun Context.findActivity(): Activity? {
+    var c: Context? = this
+    while (c is ContextWrapper) {
+        if (c is Activity) return c
+        c = c.baseContext
+    }
+    return null
+}
 
-private val LightColorScheme = lightColorScheme(
-    primary = Purple40,
-    secondary = PurpleGrey40,
-    tertiary = Pink40
-
-    /* Other default colors to override
-    background = Color(0xFFFFFBFE),
-    surface = Color(0xFFFFFBFE),
-    onPrimary = Color.White,
-    onSecondary = Color.White,
-    onTertiary = Color.White,
-    onBackground = Color(0xFF1C1B1F),
-    onSurface = Color(0xFF1C1B1F),
-    */
-)
-
+/**
+ * BrainDump theme.
+ *
+ * Dynamic (wallpaper) colour is intentionally removed: the approved Ember/Lumen palette is
+ * fixed. The Material colour scheme is derived from the tokens so screens that are not
+ * redesigned yet stay coherent (solid surfaces, no glass).
+ */
 @Composable
 fun BRAINDUMPTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when {
-      dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-        val context = LocalContext.current
-        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-      }
-      darkTheme -> DarkColorScheme
-      else -> LightColorScheme
+    val colors = if (darkTheme) BdDarkColors else BdLightColors
+    val fonts = rememberBdFonts()
+    val reduceMotion = rememberReduceMotion()
+    val type = remember(fonts) { bdTypography(fonts) }
+    val materialTypography = remember(type) { bdMaterialTypography(type) }
+
+    val scheme = remember(darkTheme) {
+        if (darkTheme) darkColorScheme(
+            primary = colors.accentDefault,
+            onPrimary = colors.textOnAccent,
+            secondary = colors.aiDefault,
+            onSecondary = colors.aiOn,
+            background = colors.bgCanvas,
+            onBackground = colors.textPrimary,
+            surface = colors.bgSolidSurface,
+            onSurface = colors.textPrimary,
+            surfaceVariant = colors.bgSolidSurface,
+            onSurfaceVariant = colors.textSecondary,
+            outline = colors.glassBorder
+        ) else lightColorScheme(
+            primary = colors.accentDefault,
+            onPrimary = colors.textOnAccent,
+            secondary = colors.aiDefault,
+            onSecondary = colors.aiOn,
+            background = colors.bgCanvas,
+            onBackground = colors.textPrimary,
+            surface = colors.bgSolidSurface,
+            onSurface = colors.textPrimary,
+            surfaceVariant = colors.bgSolidSurface,
+            onSurfaceVariant = colors.textSecondary,
+            outline = colors.glassBorder
+        )
     }
 
-    MaterialTheme(
-      colorScheme = colorScheme,
-      typography = Typography,
-      content = content
-    )
+    // Status / navigation bar icon contrast follows the *app* theme (not only the system theme).
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = view.context.findActivity()?.window
+            if (window != null) {
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = !darkTheme
+                controller.isAppearanceLightNavigationBars = !darkTheme
+            }
+        }
+    }
+
+    CompositionLocalProvider(
+        LocalBdColors provides colors,
+        LocalBdFonts provides fonts,
+        LocalBdTypography provides type,
+        LocalBdReduceMotion provides reduceMotion
+    ) {
+        MaterialTheme(
+            colorScheme = scheme,
+            typography = materialTypography,
+            content = content
+        )
+    }
 }

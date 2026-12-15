@@ -38,6 +38,7 @@ object DatabaseProvider {
     ): BrainDumpDatabase {
 
         return INSTANCE ?: synchronized(this) {
+            INSTANCE?.let { return@synchronized it }
 
             val instance =
                 Room.databaseBuilder<BrainDumpDatabase>(

@@ -21,6 +21,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.BRAINDUMP">
 
             <intent-filter>
@@ -30,11 +31,26 @@
 
         </activity>
 
-        <!-- Reminder notification receiver -->
+        <!-- Reminder notification receiver (alarm target, never called by other apps) -->
         <receiver
             android:name=".ReminderReceiver"
             android:enabled="true"
             android:exported="false" />
+
+        <!-- Re-arms reminders after reboot, app update, time change or when exact alarms are allowed.
+             All of these are protected system broadcasts, so other apps cannot trigger this receiver. -->
+        <receiver
+            android:name=".ReminderBootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
 
     </application>
 

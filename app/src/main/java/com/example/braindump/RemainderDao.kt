@@ -1,5 +1,6 @@
 package com.example.braindump
 
+import kotlinx.coroutines.flow.Flow
 import androidx.room3.Dao
 import androidx.room3.Delete
 import androidx.room3.Insert
@@ -8,6 +9,12 @@ import androidx.room3.Update
 
 @Dao
 interface ReminderDao {
+
+    @Query("SELECT * FROM reminders ORDER BY reminderTime ASC")
+    fun observeReminders(): Flow<List<Reminder>>
+
+    @Query("SELECT * FROM reminders WHERE thoughtId = :thoughtId")
+    suspend fun forThought(thoughtId: Int): List<Reminder>
 
     @Insert
     suspend fun insertReminder(reminder: Reminder): Long
@@ -26,7 +33,7 @@ interface ReminderDao {
     suspend fun getPendingReminders(): List<Reminder>
 
     @Update
-    suspend fun updateReminder(reminder: Reminder)
+    suspend fun updateReminder(reminder: Reminder): Int
 
     @Delete
     suspend fun deleteReminder(reminder: Reminder)

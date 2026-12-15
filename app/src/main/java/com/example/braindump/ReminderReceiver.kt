@@ -1,145 +1,93 @@
 package com.example.braindump
 
-import android.annotation.SuppressLint
-import android.app.NotificationChannel
+import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
+/**
+ * Receives the alarm, shows the notification and re-arms repeating reminders.
+ *
+ * The reminder is re-read from Room so edits are respected and deleted or completed reminders
+ * never notify (stale alarms are ignored). Every early exit is logged, and a blocked
+ * notification is recorded so the Reminders screen can tell the user why nothing appeared.
+ */
 class ReminderReceiver : BroadcastReceiver() {
 
-    companion object {
-
-        private const val CHANNEL_ID =
-            "brain_dump_reminders"
-
-        private const val CHANNEL_NAME =
-            "Brain Dump Reminders"
+    override fun onReceive(context: Context, intent: Intent) {
+        val reminderId = intent.getIntExtra(ReminderScheduler.EXTRA_REMINDER_ID, -1)
+        val appContext = context.applicationContext
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                handle(appContext, reminderId, intent)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to handle reminder $reminderId", e)
+                ReminderScheduler.recordDeliveryProblem(appContext, "Reminder failed: ${e.message ?: e.javaClass.simpleName}")
+            } finally {
+                pending.finish()
+            }
+        }
     }
 
-    @SuppressLint("MissingPermission")
-    override fun onReceive(
-        context: Context,
-        intent: Intent
-    ) {
-
-        val title =
-            intent.getStringExtra("title")
-                ?: "Brain Dump Reminder"
-
-        val text =
-            intent.getStringExtra("text")
-                ?: "You have a reminder."
-
-        // Android 13+ notification permission check
-        if (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            context.checkSelfPermission(
-                android.Manifest.permission.POST_NOTIFICATIONS
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
+    private suspend fun handle(context: Context, reminderId: Int, intent: Intent) {
+        if (reminderId < 0) {
+            Log.w(TAG, "Alarm received without a reminder id; ignored")
             return
         }
-
-        createNotificationChannel(context)
-
-        val openIntent =
-            Intent(
-                context,
-                MainActivity::class.java
-            ).apply {
-                flags =
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                            Intent.FLAG_ACTIVITY_CLEAR_TOP
-            }
-
-        val pendingIntent =
-            PendingIntent.getActivity(
-                context,
-                0,
-                openIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or
-                        PendingIntent.FLAG_IMMUTABLE
-            )
-
-        val notification =
-            if (
-                Build.VERSION.SDK_INT >=
-                Build.VERSION_CODES.O
-            ) {
-
-                android.app.Notification.Builder(
-                    context,
-                    CHANNEL_ID
-                )
-
-            } else {
-
-                android.app.Notification.Builder(
-                    context
-                )
-            }
-                .setSmallIcon(
-                    android.R.drawable.ic_dialog_info
-                )
-                .setContentTitle(
-                    "🧠 $title"
-                )
-                .setContentText(
-                    text
-                )
-                .setStyle(
-                    android.app.Notification.BigTextStyle()
-                        .bigText(text)
-                )
-                .setContentIntent(
-                    pendingIntent
-                )
-                .setAutoCancel(true)
-                .setPriority(
-                    android.app.Notification.PRIORITY_HIGH
-                )
-                .build()
-
-        val notificationManager =
-            context.getSystemService(
-                NotificationManager::class.java
-            )
-
-        notificationManager.notify(
-            System.currentTimeMillis().toInt(),
-            notification
-        )
+        val database = DatabaseProvider.getDatabase(context)
+        val occurrence = intent.getLongExtra(ReminderScheduler.EXTRA_TIME, -1L).takeIf { it > 0 }
+        ReminderRepository.deliver(context, database, reminderId, occurrence)
     }
 
-    private fun createNotificationChannel(
-        context: Context
-    ) {
+    private companion object {
+        const val TAG = "ReminderReceiver"
+    }
+}
 
-        if (
-            Build.VERSION.SDK_INT >=
-            Build.VERSION_CODES.O
-        ) {
+/** Builds and posts the reminder notification. */
+object ReminderNotifier {
+    private const val TAG = "ReminderNotifier"
 
-            val channel =
-                NotificationChannel(
-                    CHANNEL_ID,
-                    CHANNEL_NAME,
-                    NotificationManager.IMPORTANCE_HIGH
-                )
-
-            val manager =
-                context.getSystemService(
-                    NotificationManager::class.java
-                )
-
-            manager.createNotificationChannel(
-                channel
-            )
+    /** Returns true if the notification was handed to the system. */
+    fun show(context: Context, reminder: Reminder): Boolean {
+        ReminderScheduler.ensureChannel(context)
+        if (!ReminderScheduler.notificationsAllowed(context)) {
+            val msg = "A reminder (\"${reminder.title}\") fired but notifications are blocked for BrainDump."
+            Log.w(TAG, msg)
+            ReminderScheduler.recordDeliveryProblem(context, msg)
+            return false
         }
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentIntent = PendingIntent.getActivity(
+            context, reminder.id, openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = Notification.Builder(context, ReminderScheduler.CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(reminder.title)
+            .setContentText(reminder.originalText)
+            .setStyle(Notification.BigTextStyle().bigText(reminder.originalText))
+            .setCategory(Notification.CATEGORY_REMINDER)
+            .setWhen(reminder.reminderTime)
+            .setShowWhen(true)
+            .setContentIntent(contentIntent)
+            .setAutoCancel(true)
+            .build()
+
+        manager.notify(reminder.id, notification)
+        ReminderScheduler.recordDeliveryProblem(context, null)
+        Log.i(TAG, "Notification posted for reminder ${reminder.id}")
+        return true
     }
 }
